@@ -213,6 +213,14 @@ private:
     juce::Colour wireColour;
     std::function<float()> level;
     juce::OwnedArray<GraphItem> items;
+    std::vector<std::pair<float, juce::uint32>> held;
+    std::vector<juce::Colour> wireCols;
+public:
+    /** The level coming into the chain (the rig's input): its first wire shows it. */
+    std::function<float()> inputLevel;
+    /** Gain staging: recolours the wires (green / yellow / red) from the levels on them; repaints if any changed. */
+    void refreshStaging();
+private:   // gain staging: each wire's held peak and when
     std::unique_ptr<AddButton> addButton;
     juce::OwnedArray<AddButton> gapButtons;   // a small + before every block
     int dropIndex = -1;

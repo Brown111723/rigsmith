@@ -1564,24 +1564,6 @@ void RigsmithEditor::showPresetMenu()
     for (int i = 0; i < Engine::getFactoryNames().size(); ++i)
         m.addItem (50 + i, Engine::getFactoryNames()[i] + "  (" + Engine::getFactoryDescription (i) + ")", true, fi == i);
     }
-    if (! engine.isKeys())
-    {
-    m.addSeparator();
-    m.addSectionHeader ("Style presets (all built in)");
-        const int si = engine.getStyleIndex();
-        for (auto& cat : Engine::getStyleCategories())
-        {
-            juce::PopupMenu sub;
-            bool ticked = false;
-            for (int i = 0; i < Engine::getNumStyles(); ++i)
-                if (Engine::getStyleCategory (i) == cat)
-                {
-                    sub.addItem (100000 + i, Engine::getStyleName (i) + "   -  " + Engine::getStyleDescription (i), true, si == i);
-                    ticked = ticked || si == i;
-                }
-            m.addSubMenu (cat, sub, true, nullptr, ticked);
-        }
-    }
     m.addSeparator();
     m.addSectionHeader (engine.isKeys() ? "Your patches" : "Your presets");
     if (files.isEmpty())

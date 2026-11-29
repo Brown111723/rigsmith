@@ -15,6 +15,8 @@ static juce::String dbText (float gain)
 
 IoPanel::IoPanel (GraphHost& h) : host (h), engine (h.getEngine())
 {
+    addAndMakeVisible (vuL);
+    addAndMakeVisible (vuR);
     title.setFont (font (18.0f, true));
     subtitle.setFont (font (11.0f, true));
     subtitle.setColour (juce::Label::textColourId, muted);
@@ -164,6 +166,8 @@ void IoPanel::refreshControls()
 void IoPanel::setLevels (const IoLevels& l)
 {
     levels = l;
+    vuL.setLevel (output ? l.outRmsL * 1.4142f : l.inRmsL * 1.4142f);   // RMS of a sine reads its peak on a VU
+    vuR.setLevel (output ? l.outRmsR * 1.4142f : l.inRmsR * 1.4142f);
     const auto now = juce::Time::getMillisecondCounter();
     auto hold = [now] (Hold& h, float v)
     {
@@ -391,6 +395,19 @@ void IoPanel::resized()
     const bool lim = output && engine.limiterOn.load();
     meterArea = left.removeFromTop (lim ? 104 : 74);
     left.removeFromTop (10);
+    // the VU pair beside the level history
+    if (left.getHeight() > 50)
+    {
+        auto vu = left.removeFromLeft (juce::jmin (260, left.getWidth() / 2));
+        const int h = juce::jmin (vu.getHeight(), 96);
+        vu = vu.withSizeKeepingCentre (vu.getWidth(), h).withY (left.getY());
+        vuL.setBounds (vu.removeFromLeft (vu.getWidth() / 2 - 3));
+        vu.removeFromLeft (6);
+        vuR.setBounds (vu);
+        left.removeFromLeft (10);
+    }
+    vuL.setVisible (left.getHeight() > 50);
+    vuR.setVisible (left.getHeight() > 50);
     historyArea = left.getHeight() > 40 ? left : juce::Rectangle<int>();
 
     // controls on the right

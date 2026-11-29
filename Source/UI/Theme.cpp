@@ -267,12 +267,13 @@ void RigLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, i
     const float angle = start + pos * (end - start);
     const auto fill = s.findColour (juce::Slider::rotarySliderFillColourId);
     const bool active = s.isMouseOverOrDragging();
-    const float stroke = radius > 22.0f ? 3.2f : 2.6f;
+    const bool arcDial = (bool) s.getProperties()["arcDial"];   // the rack look: a thick arc, the value in its middle, no cap
+    const float stroke = arcDial ? juce::jlimit (3.0f, 6.0f, radius * 0.13f) : (radius > 22.0f ? 3.2f : 2.6f);
 
     // the scale: a hairline all the way round, lit up to where the knob is
     juce::Path track;
     track.addCentredArc (centre.x, centre.y, arcR, arcR, 0.0f, start, end, true);
-    g.setColour (juce::Colour (0xff2a2a31));
+    g.setColour (arcDial ? juce::Colours::black.withAlpha (0.55f) : juce::Colour (0xff2a2a31));
     g.strokePath (track, juce::PathStrokeType (stroke, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
     // bipolar knobs fill from the middle
@@ -283,13 +284,20 @@ void RigLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, i
         juce::Path value;
         value.addCentredArc (centre.x, centre.y, arcR, arcR, 0.0f, juce::jmin (from, angle), juce::jmax (from, angle), true);
         const auto vc = s.isEnabled() ? fill : dim;
-        if (active)
+        if (active || arcDial)
         {
-            g.setColour (vc.withAlpha (0.22f));
-            g.strokePath (value, juce::PathStrokeType (stroke + 4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (vc.withAlpha (arcDial ? (active ? 0.26f : 0.16f) : 0.22f));
+            g.strokePath (value, juce::PathStrokeType (arcDial ? stroke * 2.6f : stroke + 4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
         g.setColour (vc);
         g.strokePath (value, juce::PathStrokeType (stroke, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    if (arcDial)
+    {
+        g.setColour (juce::Colours::white.withAlpha (s.isEnabled() ? 0.92f : 0.4f));
+        const auto tip = centre.getPointOnCircumference (arcR, angle);
+        g.fillEllipse (juce::Rectangle<float> (stroke + 1.0f, stroke + 1.0f).withCentre (tip));
+        return;
     }
     drawKnobBody (g, centre, arcR - stroke - (radius > 22.0f ? 5.0f : 3.0f), angle, s.isEnabled(), active);
 }

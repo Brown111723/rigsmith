@@ -14,6 +14,7 @@ Knob::Knob (const juce::String& name, juce::Colour colour)
     slider.setRotaryParameters (juce::degreesToRadians (225.0f), juce::degreesToRadians (495.0f), true);
     slider.setDoubleClickReturnValue (false, 0);
     slider.setMouseDragSensitivity (220);
+    slider.getProperties().set ("arcDial", true);
     addAndMakeVisible (slider);
 
     nameLabel.setText (name.toUpperCase(), juce::dontSendNotification);
@@ -25,8 +26,8 @@ Knob::Knob (const juce::String& name, juce::Colour colour)
     addAndMakeVisible (nameLabel);
 
     valueLabel.setJustificationType (juce::Justification::centred);
-    valueLabel.setFont (mono (10.5f));
-    valueLabel.setColour (juce::Label::textColourId, muted);
+    valueLabel.setFont (mono (12.0f));
+    valueLabel.setColour (juce::Label::textColourId, theme::text);
     valueLabel.setMinimumHorizontalScale (0.6f);
     valueLabel.setInterceptsMouseClicks (false, false);
     addAndMakeVisible (valueLabel);
@@ -208,15 +209,26 @@ void Knob::mouseDown (const juce::MouseEvent& e)
 
 void Knob::resized()
 {
-    auto r = getLocalBounds();
-    nameLabel.setBounds (r.removeFromTop (18));
-    valueLabel.setBounds (r.removeFromBottom (18));
+    // a card: the dial, its value in the middle, the name under it
+    auto r = getLocalBounds().reduced (5, 4);
+    nameLabel.setBounds (r.removeFromBottom (16));
     const int s = juce::jmin (r.getWidth(), r.getHeight());
-    slider.setBounds (r.withSizeKeepingCentre (s, s).reduced (detents > 1 ? 9 : 0));
+    slider.setBounds (r.withSizeKeepingCentre (s, s).reduced (detents > 1 ? 9 : 2));
+    const auto sb = slider.getBounds();
+    valueLabel.setFont (mono (juce::jlimit (9.0f, 13.0f, (float) sb.getWidth() * 0.19f)));
+    valueLabel.setBounds (sb.withSizeKeepingCentre (juce::roundToInt ((float) sb.getWidth() * 0.78f), 18));
 }
 
 void Knob::paint (juce::Graphics& g)
 {
+    {
+        auto r = getLocalBounds().toFloat().reduced (0.5f);
+        const bool over = isMouseOverOrDragging (true);
+        g.setColour (over ? cardHi : card);
+        g.fillRoundedRectangle (r, 8.0f);
+        g.setColour (over ? borderHi : border);
+        g.drawRoundedRectangle (r, 8.0f, 1.0f);
+    }
     if (detents < 2) return;
     // a dot for every position, the current one lit
     const auto b = slider.getBounds().toFloat();

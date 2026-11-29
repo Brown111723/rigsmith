@@ -43,6 +43,19 @@ static void drawWire (juce::Graphics& g, float x1, float x2, float y, juce::Colo
     }
 }
 
+/** Gain staging: the colour of a wire for the level on it (peak dBFS). Nothing to speak of: the plain wire.
+    Green: a healthy level. Yellow: hot (within 6 dB of full scale) - or, on the input, weak (under -40).
+    Red: at or over full scale. */
+static juce::Colour stagingColour (float peakLinear, juce::Colour plain, bool isInput)
+{
+    const float db = juce::Decibels::gainToDecibels (peakLinear, -100.0f);
+    if (db < -70.0f) return plain;
+    if (db >= -1.0f) return juce::Colour (0xffff4d42);
+    if (db >= -6.0f) return juce::Colour (0xffffc23d);
+    if (isInput && db < -40.0f) return juce::Colour (0xffffc23d).withMultipliedSaturation (0.7f);
+    return juce::Colour (0xff3ccf7d);
+}
+
 static void drawCurve (juce::Graphics& g, juce::Point<float> a, juce::Point<float> b, juce::Colour c, float level, bool muted)
 {
     juce::Path p;
@@ -1055,18 +1068,41 @@ void ChainView::resized()
     addButton->setBounds (x, getHeight() / 2 - 17, 34, 34);
 }
 
+void ChainView::refreshStaging()
+{
+    // each wire shows the level leaving the block before it (held a second, so a peak can be read)
+    const float lv = level ? level() : 1.0f;
+    const auto now = juce::Time::getMillisecondCounter();
+    held.resize ((size_t) items.size() + 1);
+    std::vector<juce::Colour> cols ((size_t) items.size() + 1, wireColour);
+    for (int i = -1; i < items.size(); ++i)
+    {
+        if (lv <= 0.0f) break;
+        auto* n = i >= 0 ? items[i]->getNode() : nullptr;
+        if (n == nullptr && ! (i < 0 && inputLevel)) continue;
+        auto& h = held[(size_t) (i + 1)];
+        const float v = n != nullptr ? n->flow.load (std::memory_order_relaxed) : inputLevel();
+        if (v >= h.first) { h.first = v; h.second = now; }
+        else if (now - h.second > 1200) h.first = juce::jmax (v, h.first * 0.85f);
+        cols[(size_t) (i + 1)] = stagingColour (h.first, wireColour, i < 0);
+    }
+    if (cols != wireCols) { wireCols = std::move (cols); repaint(); }
+}
+
 void ChainView::paint (juce::Graphics& g)
 {
     const float y = (float) getHeight() * 0.5f;
     const float lv = level ? level() : 1.0f;
+    auto wireAfter = [this] (int i) { return juce::isPositiveAndBelow (i + 1, (int) wireCols.size()) ? wireCols[(size_t) (i + 1)] : wireColour; };
     float x = 0;
-    for (auto* it : items)
+    for (int i = 0; i < items.size(); ++i)
     {
-        drawWire (g, x, (float) it->getX(), y, wireColour, lv, true);
-        x = (float) it->getRight();
+        drawWire (g, x, (float) items[i]->getX(), y, wireAfter (i - 1), lv, true);
+        x = (float) items[i]->getRight();
     }
-    drawWire (g, x, (float) addButton->getX() + 2.0f, y, wireColour, lv, false);
-    drawWire (g, (float) addButton->getRight() - 2.0f, (float) getWidth(), y, wireColour, lv, false);
+    const auto last = wireAfter (items.size() - 1);
+    drawWire (g, x, (float) addButton->getX() + 2.0f, y, last, lv, false);
+    drawWire (g, (float) addButton->getRight() - 2.0f, (float) getWidth(), y, last, lv, false);
 }
 
 void ChainView::paintOverChildren (juce::Graphics& g)
@@ -1399,6 +1435,7 @@ void GraphView::rebuild()
 {
     main.reset();
     main = std::make_unique<ChainView> (host, host.getEngine().getRoot(), muted, [] { return 1.0f; });
+    main->inputLevel = [&e = host.getEngine()] { return e.inPeak.load (std::memory_order_relaxed); };
     addAndMakeVisible (*main);
     fitTo (viewArea);
 }
@@ -1535,6 +1572,7 @@ void GraphView::refreshLive()
         {
             if (auto* card = dynamic_cast<BlockCard*> (ch)) { card->refresh(); relayout = relayout || card->needsRelayout(); continue; }
             if (auto* sv = dynamic_cast<SplitView*> (ch)) sv->refresh();
+            if (auto* cv = dynamic_cast<ChainView*> (ch)) cv->refreshStaging();
             walk (*ch);
         }
     };
