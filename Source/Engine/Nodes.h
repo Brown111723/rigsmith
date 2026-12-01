@@ -23,7 +23,9 @@ enum class NodeType
     // v0.14: a built-in tube amp; acoustic guitar and vocal tools
     Amp, AcousticBody, AcousticPre, VoiceStrip, DeEsser, PitchCorrect, Harmonizer,
     // v0.16: Keysmith's sound sources (they play MIDI notes)
-    Synth, Sampler
+    Synth, Sampler,
+    // v0.20: meters and scopes (pass the sound through untouched)
+    Analyzer
 };
 
 juce::String nodeTypeToString (NodeType);
@@ -281,7 +283,7 @@ float pedalTrimDb (NodeType, int model, int voice);
 
 //==============================================================================
 /** How a block's display draws what its knobs are doing. */
-enum class Visual { None, Spectrum, Response, Dynamics, Shaper, Lfo, Delay, Reverb, Envelope, Tuner, Gate, Modulator, Cab, Wavetable, Sample };
+enum class Visual { None, Spectrum, Response, Dynamics, Shaper, Lfo, Delay, Reverb, Envelope, Tuner, Gate, Modulator, Cab, Wavetable, Sample, Analyzer };
 
 struct DelayTap { float timeSec, gain; float side; };   // side: -1 left, 0 centre, 1 right
 

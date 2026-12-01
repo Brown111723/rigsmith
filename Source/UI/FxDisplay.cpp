@@ -1,4 +1,5 @@
 #include "FxDisplay.h"
+#include "AnalyzerView.h"
 
 namespace rig
 {
@@ -21,10 +22,22 @@ FxDisplay::FxDisplay (AnalyzerTap& t, Block& b)
     envIn.assign (180, -100.0f);
     envGain.assign (180, 0.0f);
     setOpaque (true);
+    if (visual == Visual::Analyzer)
+        if (auto* ab = dynamic_cast<AnalyzerBlock*> (&b))
+        {
+            analyzer = std::make_unique<AnalyzerView> (*ab);
+            addAndMakeVisible (*analyzer);
+            return;   // it runs its own clock
+        }
     startTimerHz (30);
 }
 
 FxDisplay::~FxDisplay() { stopTimer(); }
+
+void FxDisplay::resized()
+{
+    if (analyzer != nullptr) analyzer->setBounds (getLocalBounds());
+}
 
 //==============================================================================
 juce::Rectangle<float> FxDisplay::plot() const

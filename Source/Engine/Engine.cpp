@@ -630,7 +630,7 @@ void Engine::setRandomExcluded (const juce::Array<NodeType>& types, bool exclude
     loadExclusions();
     for (auto t : types)
     {
-        if (t == NodeType::Nam || t == NodeType::Ir || t == NodeType::Tuner) continue;   // models / IRs have their own ticks
+        if (t == NodeType::Nam || t == NodeType::Ir || t == NodeType::Tuner || t == NodeType::Analyzer) continue;   // models / IRs have their own ticks
         if (excluded) excludedBuiltIns.insert (nodeTypeToString (t));
         else excludedBuiltIns.erase (nodeTypeToString (t));
     }
@@ -1233,6 +1233,7 @@ std::unique_ptr<Node> Engine::createNode (NodeType type) const
         case NodeType::PitchCorrect: return std::make_unique<PitchCorrectBlock>();
         case NodeType::Harmonizer:   return std::make_unique<HarmonizerBlock>();
         case NodeType::Tuner:     return std::make_unique<TunerBlock>();
+        case NodeType::Analyzer:  return std::make_unique<AnalyzerBlock>();
         case NodeType::Synth:     return std::make_unique<SynthBlock>();
         case NodeType::Sampler:   return std::make_unique<SamplerBlock>();
         case NodeType::Plugin: break;

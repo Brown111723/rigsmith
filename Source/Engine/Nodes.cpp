@@ -11,7 +11,7 @@ static const std::pair<NodeType, const char*> typeNames[] = {
     { NodeType::Chorus, "chorus" }, { NodeType::Flanger, "flanger" }, { NodeType::Phaser, "phaser" },
     { NodeType::Tremolo, "tremolo" }, { NodeType::Vibe, "vibe" }, { NodeType::Rotary, "rotary" },
     { NodeType::Delay, "delay" }, { NodeType::Reverb, "reverb" }, { NodeType::Pitch, "pitch" },
-    { NodeType::Tuner, "tuner" }, { NodeType::Modulator, "modulator" }, { NodeType::Distortion, "distortion" },
+    { NodeType::Tuner, "tuner" }, { NodeType::Analyzer, "analyzer" }, { NodeType::Modulator, "modulator" }, { NodeType::Distortion, "distortion" },
     { NodeType::Cab, "cab" }, { NodeType::BassDrive, "bassdrive" },
     { NodeType::Amp, "amp" }, { NodeType::AcousticBody, "acousticbody" }, { NodeType::AcousticPre, "acousticpre" },
     { NodeType::VoiceStrip, "voicestrip" }, { NodeType::DeEsser, "deesser" }, { NodeType::PitchCorrect, "pitchcorrect" },
@@ -36,7 +36,7 @@ const std::vector<std::pair<juce::String, std::vector<NodeType>>>& builtInGroups
         { "Delay & Reverb", { NodeType::Delay, NodeType::Reverb } },
         { "Pitch",          { NodeType::Pitch } },
         { "Acoustic & Vocal", { NodeType::AcousticBody, NodeType::AcousticPre, NodeType::VoiceStrip, NodeType::DeEsser, NodeType::PitchCorrect, NodeType::Harmonizer } },
-        { "Utility",        { NodeType::Tuner, NodeType::Gain } } };
+        { "Utility",        { NodeType::Tuner, NodeType::Analyzer, NodeType::Gain } } };
     return groups;
 }
 
@@ -77,6 +77,7 @@ juce::String builtInMenuName (NodeType t)
         case NodeType::Pitch:     return "Pitch / Octave / Doubler";
         case NodeType::Gain:      return "Volume / Pan";
         case NodeType::Tuner:     return "Tuner (strobe + needle)";
+        case NodeType::Analyzer:  return "Analyzer (scopes, spectra, loudness, meters)";
         case NodeType::Synth:     return "Synth (wavetables, unison, filter)";
         case NodeType::Sampler:   return "Sampler (classic / stretch / granular)";
         default:                  return "Block";
@@ -126,6 +127,7 @@ juce::String builtInBlurb (NodeType t)
         case NodeType::Pitch:     return "Octaves, pitch shift, doubler";
         case NodeType::Gain:      return "Volume and pan";
         case NodeType::Tuner:     return "Strobe tuner - never in dice";
+        case NodeType::Analyzer:  return "18 meters and scopes: phase, spectrum, spectrogram, loudness, VU... - never in dice";
         case NodeType::Synth:     return "Two wavetable oscillators with unison, sub and noise, a filter and two envelopes";
         case NodeType::Sampler:   return "A sound played pitched, time-stretched or as a grain cloud. Layer them on a split";
         default:                  return {};
@@ -212,7 +214,7 @@ Category categoryForBuiltIn (NodeType t)
         case NodeType::Delay:                                                    return Category::Delay;
         case NodeType::Reverb:                                                   return Category::Reverb;
         case NodeType::Pitch:                                                    return Category::Pitch;
-        case NodeType::Gain: case NodeType::Tuner:                               return Category::Utility;
+        case NodeType::Gain: case NodeType::Tuner: case NodeType::Analyzer:      return Category::Utility;
         case NodeType::Split: case NodeType::Chain:                              return Category::Routing;
         case NodeType::Plugin:                                                   return Category::Other;
         case NodeType::Synth: case NodeType::Sampler:                            return Category::Source;

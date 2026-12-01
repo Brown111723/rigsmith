@@ -7,6 +7,8 @@ namespace rig
 /** FabFilter-style live picture of what a block's knobs are doing:
     filter curves over a real-time spectrum, compressor transfer curves with the
     signal riding on them, waveshaper curves, LFO shapes, echo taps, reverb decay. */
+class AnalyzerView;
+
 class FxDisplay : public juce::Component,
                   private juce::Timer
 {
@@ -18,7 +20,7 @@ public:
     ~FxDisplay() override;
 
     void paint (juce::Graphics&) override;
-    void resized() override {}
+    void resized() override;
 
     /** Shown large in the corner while a knob is hovered or dragged. */
     void setHighlight (const juce::String& text) { highlight = text; repaint(); }
@@ -34,6 +36,7 @@ public:
     std::function<void()> onEdited;
 
 private:
+    std::unique_ptr<AnalyzerView> analyzer;   // the Analyzer block's 18 views
     void timerCallback() override;
     void pullSpectrum();
 

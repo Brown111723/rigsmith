@@ -15,8 +15,7 @@ static juce::String dbText (float gain)
 
 IoPanel::IoPanel (GraphHost& h) : host (h), engine (h.getEngine())
 {
-    addAndMakeVisible (vuL);
-    addAndMakeVisible (vuR);
+
     title.setFont (font (18.0f, true));
     subtitle.setFont (font (11.0f, true));
     subtitle.setColour (juce::Label::textColourId, muted);
@@ -124,7 +123,7 @@ void IoPanel::build()
     limiter.setVisible (output);
     tunerMute.setVisible (output);
     limiterNote.setVisible (output);
-    limiterNote.setText ("Instant attack, no added latency. The ceiling is the loudest any sample can be.", juce::dontSendNotification);
+    limiterNote.setText ("No added latency: nothing gets past the ceiling.", juce::dontSendNotification);
     refreshControls();
     resized();
     repaint();
@@ -166,8 +165,7 @@ void IoPanel::refreshControls()
 void IoPanel::setLevels (const IoLevels& l)
 {
     levels = l;
-    vuL.setLevel (output ? l.outRmsL * 1.4142f : l.inRmsL * 1.4142f);   // RMS of a sine reads its peak on a VU
-    vuR.setLevel (output ? l.outRmsR * 1.4142f : l.inRmsR * 1.4142f);
+
     const auto now = juce::Time::getMillisecondCounter();
     auto hold = [now] (Hold& h, float v)
     {
@@ -210,7 +208,7 @@ void IoPanel::drawMeters (juce::Graphics& g, juce::Rectangle<float> r)
     auto values = r.removeFromRight (104.0f);
     r.removeFromRight (8.0f);
     const int rows = lim ? 3 : 2;
-    const float rowH = juce::jmin (22.0f, (r.getHeight() - 18.0f - (float) (rows - 1) * 6.0f) / (float) rows);
+    const float rowH = 20.0f;
 
     auto bar = [&] (int row, const juce::String& name, float peak, float rms, float holdV, const juce::String& readout, const juce::String& readout2)
     {
@@ -277,7 +275,7 @@ void IoPanel::drawMeters (juce::Graphics& g, juce::Rectangle<float> r)
     }
 
     // scale
-    const float sy = r.getY() + (float) rows * (rowH + 6.0f);
+    const float sy = r.getY() + (float) rows * (rowH + 6.0f) - 2.0f;
     g.setFont (mono (9.5f));
     g.setColour (dim);
     for (float db : { -60.0f, -48.0f, -36.0f, -24.0f, -18.0f, -12.0f, -6.0f, -3.0f, 0.0f })
@@ -358,6 +356,17 @@ void IoPanel::paint (juce::Graphics& g)
     g.setColour (c);
     g.fillRoundedRectangle ((float) title.getX() - 12.0f, (float) title.getY() + 5.0f, 5.0f, (float) title.getHeight() - 10.0f, 2.5f);
 
+    for (auto& gr : groups)
+    {
+        const auto b = gr.r.toFloat();
+        g.setColour (card.withAlpha (0.55f));
+        g.fillRoundedRectangle (b, 8.0f);
+        g.setColour (border);
+        g.drawRoundedRectangle (b.reduced (0.5f), 8.0f, 1.0f);
+        g.setColour (muted);
+        g.setFont (font (10.5f, true));
+        g.drawText (gr.name, gr.r.withHeight (30).reduced (12, 0), juce::Justification::centredLeft);
+    }
     if (! meterArea.isEmpty()) drawMeters (g, meterArea.toFloat());
     if (! historyArea.isEmpty()) drawHistory (g, historyArea.toFloat());
 
@@ -393,42 +402,52 @@ void IoPanel::resized()
     left.removeFromTop (8);
 
     const bool lim = output && engine.limiterOn.load();
-    meterArea = left.removeFromTop (lim ? 104 : 74);
+    meterArea = left.removeFromTop (lim ? 2 + 3 * 26 + 14 : 2 + 2 * 26 + 14);
     left.removeFromTop (10);
-    // the VU pair beside the level history
-    if (left.getHeight() > 50)
-    {
-        auto vu = left.removeFromLeft (juce::jmin (260, left.getWidth() / 2));
-        const int h = juce::jmin (vu.getHeight(), 96);
-        vu = vu.withSizeKeepingCentre (vu.getWidth(), h).withY (left.getY());
-        vuL.setBounds (vu.removeFromLeft (vu.getWidth() / 2 - 3));
-        vu.removeFromLeft (6);
-        vuR.setBounds (vu);
-        left.removeFromLeft (10);
-    }
-    vuL.setVisible (left.getHeight() > 50);
-    vuR.setVisible (left.getHeight() > 50);
     historyArea = left.getHeight() > 40 ? left : juce::Rectangle<int>();
 
-    // controls on the right
+    // controls on the right: cards side by side, the same height, knobs on one line
     controls.setBounds (r);
+    groups.clear();
+    const int headH = 30, footH = 34, pad = 12, kw = 92, gap = 8;
+    const int kh = juce::jlimit (96, 132, r.getHeight() - headH - footH - 8);
+    // as tall as the meters plus a readable history, or the knobs, whichever needs more
+    const int cardH = juce::jmin (r.getHeight(), juce::jmax (meterArea.getBottom() - r.getY() + 140, headH + kh + footH + 20));
+    const int knobY = headH + juce::jmax (0, (cardH - headH - footH - kh) / 2);
+    const int footY = knobY + kh + 8;
     int x = 0;
-    const int kw = 84, kh = juce::jlimit (100, 128, r.getHeight() - 70);
+    // the level history ends where the cards do
+    if (! historyArea.isEmpty()) historyArea.setBottom (juce::jmin (historyArea.getBottom(), r.getY() + cardH));
+    auto card = [&] (const juce::String& name, int w)
+    {
+        juce::Rectangle<int> c (x, 0, w, cardH);
+        groups.push_back ({ c + r.getPosition(), name });
+        x += w + 14;
+        return c;
+    };
+    auto placeKnobs = [&] (juce::Rectangle<int> c, int from, int to)
+    {
+        int kx = c.getX() + pad;
+        for (int i = from; i < to && i < knobs.size(); ++i) { knobs[i]->setBounds (kx, c.getY() + knobY, kw, kh); kx += kw + gap; }
+    };
+    auto knobsW = [&] (int n) { return pad * 2 + n * kw + (n - 1) * gap; };
     if (source != nullptr)
     {
-        source->setBounds (0, 0, juce::jmax (source->preferredWidth(), 300), 52);
-        phase.setBounds (0, 64, 180, 28);
-        x = 0;
-        for (int i = 0; i < knobs.size(); ++i) knobs[i]->setBounds (juce::jmax (320, source->preferredWidth() + 24) + i * (kw + 6), 0, kw, kh);
+        auto c1 = card ("INPUT", juce::jmax (source->preferredWidth(), 300) + pad * 2);
+        source->setBounds (c1.getX() + pad, c1.getY() + knobY, c1.getWidth() - pad * 2, 52);
+        phase.setBounds (c1.getX() + pad, c1.getY() + knobY + 64, 200, 26);
+        auto c2 = card ("LEVEL", knobsW (knobs.size()));
+        placeKnobs (c2, 0, knobs.size());
         return;
     }
-    for (int i = 0; i < knobs.size(); ++i)
-    {
-        if (i == 3) { x += 14; limiter.setBounds (x, 0, 190, 26); limiterNote.setBounds (x, kh + 28, 300, 34); }
-        knobs[i]->setBounds (x, i >= 3 ? 28 : 0, kw, kh);
-        x += kw + 6;
-    }
-    tunerMute.setBounds (0, kh + 10, 190, 28);
+    auto c1 = card ("LEVEL", juce::jmax (knobsW (3), 220));
+    placeKnobs (c1, 0, 3);
+    tunerMute.setBounds (c1.getX() + pad, c1.getY() + footY, 200, 26);
+    auto c2 = card ("LIMITER", juce::jmax (knobsW (2), 260));
+    placeKnobs (c2, 3, 5);
+    limiter.setBounds (c2.getRight() - 72, c2.getY() + 3, 62, 24);
+    limiter.setButtonText ("On");
+    limiterNote.setBounds (c2.getX() + pad, c2.getY() + footY + 4, c2.getWidth() - pad * 2, footH - 4);
 }
 
 } // namespace rig

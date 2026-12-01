@@ -64,9 +64,9 @@ public:
     void randomise (juce::Random&, float amount) override;
     juce::String formatValue (int i, float v) const override;
     using Block::formatValue;
-    std::vector<int> panelOrder() const override { return { pGain, pBass, pMid, pTreble, pPresence, pNormalize }; }
+    std::vector<int> panelOrder() const override { return { pGain, pBass, pMid, pTreble, pPresence, pNormalize, pMatch }; }
 
-    enum Params { pInput = 0, pOutput, pBass, pMid, pTreble, pPresence, pNormalize, pGain, pCapture };
+    enum Params { pInput = 0, pOutput, pBass, pMid, pTreble, pPresence, pNormalize, pGain, pCapture, pMatch };
 
     /** Gain knob (0..10, 5 = as captured) in dB of drive. */
     float getGainDb() const noexcept { return (get (pGain) - 5.0f) * 4.8f; }
@@ -109,6 +109,16 @@ private:
     Biquad bass, mid, treble, presence;
     ChangeWatch watch;
     juce::SmoothedValue<float> inGain, outGain, position, gainDbSmoothed;
+    // Match input: the amp comes out at least as loud as what went in (learned while playing, then held;
+    // learned again when the capture, drive or input changes - not the Output knob, which stays yours)
+    juce::SmoothedValue<float> matchGain;
+    double matchIn = 0, matchOut = 0;
+    int matchN = 0;
+    bool matchLearning = true;
+    float matchKey = -1.0f;
+public:
+    std::atomic<float> matchDb { 0.0f };   // the make-up it's holding (for display)
+private:
 };
 
 } // namespace rig

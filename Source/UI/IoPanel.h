@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Inspector.h"
-#include "VuMeter.h"
 
 namespace rig
 {
@@ -58,7 +57,8 @@ private:
     std::unique_ptr<ChoiceControl> source;
     juce::ToggleButton phase { "Invert polarity" }, limiter { "Brickwall limiter" }, tunerMute { "Mute while tuning" };
     juce::Label limiterNote;
-    VuMeter vuL { "VU  L" }, vuR { "VU  R" };
+    struct Group { juce::Rectangle<int> r; juce::String name; };
+    std::vector<Group> groups;   // the cards the controls sit in (painted behind them)
 };
 
 } // namespace rig

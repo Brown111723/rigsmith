@@ -1257,6 +1257,7 @@ int main (int argc, char** argv)
         CHECK (at0.loadCaptures (pair, 0.0f, err) && at1.loadCaptures (pair, 1.0f, err) && half.loadCaptures (pair, 0.5f, err),
                "loads two captures to sweep between");
         CHECK (half.getNumCaptures() == 2 && std::abs (half.getCapturePosition() - 0.5f) < 1.0e-4f, "position 0.5 of 2 captures");
+        for (auto* nb : { &at0, &at1, &half }) nb->set (NamBlock::pMatch, 0.0f);   // the morph itself, without the level match
         const auto y0 = render (at0, 40), y1 = render (at1, 40), yh = render (half, 40);
         float worst = 0, level = 0;
         for (size_t i = 0; i < yh.size(); ++i) { worst = juce::jmax (worst, std::abs (yh[i] - 0.5f * (y0[i] + y1[i]))); level = juce::jmax (level, std::abs (yh[i])); }
@@ -1672,7 +1673,7 @@ int main (int argc, char** argv)
             {
                 auto n = e.createNode (t);
                 auto* b = dynamic_cast<Block*> (n.get());
-                if (b == nullptr || t == NodeType::Tuner) continue;
+                if (b == nullptr || t == NodeType::Tuner || t == NodeType::Analyzer) continue;
                 const auto& fp = factoryPresets (t);
                 ++types;
                 if (fp.size() < 5) bad.add (builtInShortName (t) + ": only " + juce::String ((int) fp.size()));

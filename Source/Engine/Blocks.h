@@ -183,4 +183,45 @@ private:
     float scratch[512] {};
 };
 
+//==============================================================================
+/** Meters and scopes: passes the sound through untouched and keeps the latest stereo samples for the
+    display to read (goniometer, vectorscope, correlation, balance, stereogram, spectrogram, spectrum,
+    RTA, waterfall, mel-spectrogram, chromagram, cepstrogram, waveform, oscilloscope, loudness history,
+    peak, RMS and VU). The analysis runs on the display's side, so it costs nothing when nobody looks. */
+class AnalyzerBlock : public Block
+{
+public:
+    AnalyzerBlock();
+    juce::String getName() const override { return "Analyzer"; }
+    juce::String getDetail() const override;
+    Visual getVisual() const override { return Visual::Analyzer; }
+    std::vector<int> panelOrder() const override;
+    juce::String formatValue (int i, float v) const override;
+
+    enum Params { pView = 0, pRange, pSpeed, pResolution, pSmoothing, pHold, pFreeze, pChannel, pZoom, pTarget, pTilt };
+    enum View { Goniometer = 0, Vectorscope, Correlation, Balance, Stereogram,
+                Spectrogram, Spectrum, Rta, Waterfall, MelSpectrogram, Chromagram, Cepstrogram,
+                Waveform, Oscilloscope, Loudness, Peak, Rms, Vu, numViews };
+    static const juce::StringArray& viewNames();
+    static juce::String viewBlurb (int view);
+
+    /** The ring of recent samples (power of two). The display reads it; the audio thread writes it. */
+    static constexpr int ringSize = 1 << 16;
+    /** Copies the newest samples written since `fromPosition` (at most `max`); returns the new position.
+        Message thread. If it fell behind by more than the ring, it skips ahead. */
+    juce::int64 read (juce::int64 fromPosition, std::vector<float>& left, std::vector<float>& right, int max) const;
+    /** Copies the latest n samples (oldest first). */
+    void latest (int n, std::vector<float>& left, std::vector<float>& right) const;
+    juce::int64 position() const noexcept { return written.load (std::memory_order_acquire); }
+    double getSampleRate() const noexcept { return sampleRate > 0 ? sampleRate : 48000.0; }
+
+protected:
+    void prepareImpl (double, int) override {}
+    void processImpl (juce::AudioBuffer<float>&, int) noexcept override;
+
+private:
+    std::vector<float> ringL = std::vector<float> ((size_t) ringSize), ringR = std::vector<float> ((size_t) ringSize);
+    std::atomic<juce::int64> written { 0 };
+};
+
 } // namespace rig

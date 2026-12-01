@@ -580,7 +580,7 @@ bool Library::hasDice (int row) const
 {
     if (! juce::isPositiveAndBelow (row, rows.size())) return false;
     if (isFileTab()) return entries[(size_t) rows[row]].kind != Entry::Header;
-    return ! (tab == Effects && effects[rows[row]] == NodeType::Tuner);
+    return ! (tab == Effects && (effects[rows[row]] == NodeType::Tuner || effects[rows[row]] == NodeType::Analyzer));
 }
 
 Library::Dice Library::diceState (int row) const

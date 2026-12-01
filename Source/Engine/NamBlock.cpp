@@ -94,7 +94,8 @@ NamBlock::NamBlock()
         P ("presence", "Presence", 0.0f, 10.0f, 5.0f).rand (3.0f, 7.5f),
         Toggle ("normalize", "Normalize", true).fixed(),
         P ("gain", "Gain", 0.0f, 10.0f, 5.0f).rand (3.5f, 7.5f),
-        P ("capture", "Capture", 0.0f, 1.0f, 0.0f).dec (2).fixed() }),
+        P ("capture", "Capture", 0.0f, 1.0f, 0.0f).dec (2).fixed(),
+        Toggle ("match", "Match input", true).fixed() }),
       bank (std::make_unique<Bank>())
 {
     // the same fast tanh / sigmoid the Neural Amp Modeler plug-in itself runs with: models sound
@@ -538,6 +539,8 @@ void NamBlock::prepareImpl (double sr, int block)
     outGain.reset (sr, 0.02);
     position.reset (sr, 0.06);
     gainDbSmoothed.reset (sr, 0.05);
+    matchGain.reset (sr, 0.25);
+    matchGain.setCurrentAndTargetValue (dbToGain (matchDb.load()));
     position.setCurrentAndTargetValue (get (pCapture));
     gainDbSmoothed.setCurrentAndTargetValue (getGainDb());
 
@@ -562,6 +565,9 @@ void NamBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
     gainDbSmoothed.skip (n);
     const float g1 = gainDbSmoothed.getCurrentValue();
     inGain.setTargetValue (dbToGain (get (pInput)));
+    // what came in (for Match input)
+    double eIn = 0;
+    for (int i = 0; i < n; ++i) { const float x = 0.5f * (l[i] + r[i]); eIn += (double) x * x; }
     for (int i = 0; i < n; ++i)
     {
         const float drive = dbToGain (g0 + (g1 - g0) * (float) i / (float) n);
@@ -623,15 +629,37 @@ void NamBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
     if (watch.changed ({ get (pBass), get (pMid), get (pTreble), get (pPresence) }))
         designToneStack (bass, mid, treble, presence, sampleRate);
 
+    // Match input: learn (boost only) after the capture / drive / input / normalise changed
+    const bool match = get (pMatch) > 0.5f;
+    {
+        const float key = get (pCapture) * 1000.0f + get (pGain) * 37.0f + get (pInput) * 11.0f + get (pNormalize) * 3.0f + (float) bank->models.size() * 7919.0f;
+        if (std::abs (key - matchKey) > 1.0e-4f) { matchKey = key; matchLearning = true; matchIn = matchOut = 0; matchN = 0; }
+    }
     outGain.setTargetValue (dbToGain (get (pOutput)));
+    matchGain.setTargetValue (match ? dbToGain (matchDb.load (std::memory_order_relaxed)) : 1.0f);
+    double eOut = 0;
     for (int i = 0; i < n; ++i)
     {
-        const float g = outGain.getNextValue();
+        const float g = outGain.getNextValue() * matchGain.getNextValue();
         float xl = l[i], xr = r[i];
         xl = presence.process (treble.process (mid.process (bass.process (xl, 0), 0), 0), 0);
         xr = presence.process (treble.process (mid.process (bass.process (xr, 1), 1), 1), 1);
+        eOut += (double) xl * xl;
         l[i] = xl * g;
         r[i] = xr * g;
+    }
+    if (match && matchLearning && processed && eIn / (double) juce::jmax (1, n) > 4.0e-6)   // playing (above about -54 dBFS)
+    {
+        matchIn += eIn;
+        matchOut += eOut;
+        matchN += n;
+        if (matchN > (int) (sampleRate * 0.12) && matchOut > 1.0e-12)
+        {
+            // at least as loud as the input (up to +30 dB of make-up), never quieter than it was
+            const float gl = juce::jlimit (1.0f, 31.6f, (float) std::sqrt (matchIn / matchOut));
+            matchDb.store (gainToDb (gl), std::memory_order_relaxed);
+        }
+        if (matchN >= (int) (sampleRate * 2.0)) matchLearning = false;
     }
 }
 

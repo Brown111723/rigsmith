@@ -533,9 +533,10 @@ void EffectPanel::build()
         return f;
     };
 
-    // Mix: always first, the block's own or the panel's dry / wet
+    // Mix: always first, the block's own or the panel's dry / wet (not on a meter: it doesn't change the sound)
+    const bool meterOnly = block.getType() == NodeType::Analyzer || block.getType() == NodeType::Tuner;
     if (mixParam >= 0) paramFader (mixParam)->name = "Mix";
-    else
+    else if (! meterOnly)
     {
         auto* f = faders.add (new Fader());
         f->name = "Mix";
@@ -607,6 +608,7 @@ void EffectPanel::build()
             row->selected = [this, i] { return block.getChoice (i); };
             row->pick = [this, i] (int k) { begin(); block.set (i, (float) k); block.onChoiceChanged (i); block.presetName.clear(); done(); juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<EffectPanel> (this)] { if (safe != nullptr) safe->build(); }); };
             row->setSize (row->preferredWidth(), 26);
+            row->getProperties().set ("prefW", row->preferredWidth());
             addAndMakeVisible (row);
         }
         else
@@ -618,6 +620,7 @@ void EffectPanel::build()
             c->setSelectedId (block.getChoice (i) + 1, juce::dontSendNotification);
             c->onChange = [this, i, c] { begin(); block.set (i, (float) (c->getSelectedId() - 1)); block.onChoiceChanged (i); block.presetName.clear(); done(); juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<EffectPanel> (this)] { if (safe != nullptr) safe->build(); }); };
             c->setSize (150, 24);
+            c->getProperties().set ("prefW", 150);
             switches.add (c);
             addAndMakeVisible (c);
         }
@@ -632,6 +635,7 @@ void EffectPanel::build()
         b->selected = [this, i] { return block.getBase (i) > 0.5f ? 0 : -1; };
         b->pick = [this, i] (int) { begin(); block.set (i, block.getBase (i) > 0.5f ? 0.0f : 1.0f); block.presetName.clear(); done(); };
         b->setSize (b->preferredWidth(), 26);
+        b->getProperties().set ("prefW", b->preferredWidth());
         switches.add (b);
         addAndMakeVisible (b);
     }
@@ -700,7 +704,7 @@ void EffectPanel::resized()
         }
     }
     r.reduce (12, 8);
-    const int leftW = juce::jmax (200, juce::roundToInt ((float) r.getWidth() * (pad != nullptr ? 0.5f : 0.54f)));
+    const int leftW = juce::jmax (200, juce::roundToInt ((float) r.getWidth() * (block.getType() == NodeType::Analyzer ? 0.66f : (pad != nullptr ? 0.5f : 0.54f))));
     leftArea = r.removeFromLeft (leftW);
     r.removeFromLeft (14);
     rightArea = r;
@@ -723,13 +727,14 @@ void EffectPanel::layoutBody (juce::Rectangle<int> r)
     if (! sw.empty())
     {
         int rows = 1, x = 0;
-        for (auto* s : sw) { const int w = s->getWidth() + 10; if (x + w > r.getWidth() && x > 0) { ++rows; x = 0; } x += w; }
+        auto prefW = [] (juce::Component* c) { const int p = (int) c->getProperties().getWithDefault ("prefW", 0); return p > 0 ? p : c->getWidth(); };
+        for (auto* s : sw) { const int w = prefW (s) + 10; if (x + w > r.getWidth() && x > 0) { ++rows; x = 0; } x += w; }
         auto area = r.removeFromBottom (rows * 40);
         r.removeFromBottom (6);
         int cx = area.getX(), cy = area.getY();
         for (auto* s : sw)
         {
-            const int w = juce::jmin (s->getWidth(), area.getWidth());
+            const int w = juce::jmin (prefW (s), area.getWidth());
             if (cx + w > area.getRight() && cx > area.getX()) { cx = area.getX(); cy += 40; }
             const int li = (int) s->getProperties()["label"];
             if (juce::isPositiveAndBelow (li, switchLabels.size())) switchLabels[li]->setBounds (cx - 4, cy, w + 8, 14);

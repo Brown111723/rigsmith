@@ -208,7 +208,7 @@ int runAudit (const juce::File&)
     };
     for (auto t : allBuiltIns())
     {
-        if (t == NodeType::Tuner) continue;
+        if (t == NodeType::Tuner || t == NodeType::Analyzer) continue;
         const bool drive = categoryForBuiltIn (t) == Category::Drive;
         const bool dyn = t == NodeType::Swell || t == NodeType::Gate || t == NodeType::Expander;
         const double tol = drive ? 6.0 : (dyn ? 8.0 : 3.5);
@@ -469,7 +469,7 @@ int checkLevels()
     };
     for (auto t : allBuiltIns())
     {
-        if (t == NodeType::Tuner) continue;
+        if (t == NodeType::Tuner || t == NodeType::Analyzer) continue;
         { auto n = e.createNode (t); if (n == nullptr) continue; check (t, "default", *n); }
         if (auto* probe = dynamic_cast<PedalBlock*> (e.createNode (t).release()))
         {
@@ -590,7 +590,7 @@ int auditKnobs (bool verbose)
     int dead = 0, checked = 0;
     for (auto t : allBuiltIns())
     {
-        if (t == NodeType::Tuner) continue;
+        if (t == NodeType::Tuner || t == NodeType::Analyzer) continue;
         auto probeNode = e.createNode (t);
         auto* probe = dynamic_cast<Block*> (probeNode.get());
         if (probe == nullptr) continue;

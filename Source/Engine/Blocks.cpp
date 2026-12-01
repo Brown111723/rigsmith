@@ -588,4 +588,132 @@ void TunerBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
     updateMeters (pk, pk * muteGain.getCurrentValue(), 0.0f);
 }
 
+//==============================================================================
+const juce::StringArray& AnalyzerBlock::viewNames()
+{
+    static const juce::StringArray names { "Goniometer", "Vectorscope", "Correlation", "Balance", "Stereogram",
+                                           "Spectrogram", "Spectrum", "RTA", "Waterfall", "Mel spectrogram", "Chromagram", "Cepstrogram",
+                                           "Waveform", "Oscilloscope", "Loudness (LUFS)", "Peak meter", "RMS meter", "VU meter" };
+    return names;
+}
+
+juce::String AnalyzerBlock::viewBlurb (int v)
+{
+    switch (v)
+    {
+        case Goniometer:     return "Phase scope: left / right as a Lissajous figure. Upright is mono, sideways is wide, flat is out of phase";
+        case Vectorscope:    return "Polar sample and level: where each sample sits from left to right, and how loud each direction is";
+        case Correlation:    return "Phase correlation: +1 mono, 0 wide, below 0 out of phase (it will thin out in mono)";
+        case Balance:        return "Stereo balance: which side is louder, and by how much";
+        case Stereogram:     return "Frequency-dependent imager: where each frequency sits from left to right";
+        case Spectrogram:    return "Spectrogram: frequency up, time across, loudness as colour";
+        case Spectrum:       return "Spectrum analyser: the level of every frequency now, with a peak hold";
+        case Rta:            return "Real-time analyser: third-octave bands, like a hardware RTA";
+        case Waterfall:      return "Waterfall: the spectrum's recent history in 3D, so you see what rings on";
+        case MelSpectrogram: return "Mel spectrogram: a spectrogram on the scale your ears hear pitch on";
+        case Chromagram:     return "Chromagram: how much of each of the 12 notes is sounding, over time";
+        case Cepstrogram:    return "Cepstrogram: the pitch period over time (a bright line follows the note)";
+        case Waveform:       return "Waveform: the last seconds, scrolling";
+        case Oscilloscope:   return "Oscilloscope: the wave itself, held still on its rising edge";
+        case Loudness:       return "Loudness: momentary, short-term and integrated LUFS over time, against your target";
+        case Peak:           return "Peak meter: sample peaks with hold and clip counts";
+        case Rms:            return "RMS meter: average level (300 ms)";
+        case Vu:             return "VU meters: needles with real VU ballistics, 0 VU at -18 dBFS";
+        default:             return {};
+    }
+}
+
+AnalyzerBlock::AnalyzerBlock()
+    : Block (NodeType::Analyzer, {
+        Choice ("view", "View", viewNames(), Spectrum).fixed(),
+        P ("range", "Range", 24.0f, 120.0f, 72.0f, "dB").fixed(),
+        P ("speed", "Speed", 0.0f, 1.0f, 0.5f).fixed(),
+        Choice ("resolution", "Resolution", { "1k", "2k", "4k", "8k" }, 2).fixed(),
+        Choice ("smoothing", "Smoothing", { "Off", "1/24", "1/12", "1/6", "1/3" }, 2).fixed(),
+        Toggle ("hold", "Peak hold", true).fixed(),
+        Toggle ("freeze", "Freeze", false).fixed(),
+        Choice ("channel", "Channel", { "L+R", "Left", "Right", "Mid", "Side" }, 0).fixed(),
+        P ("zoom", "Zoom", 1.0f, 16.0f, 1.0f, "x").fixed(),
+        P ("target", "Target", -30.0f, -6.0f, -14.0f, "LUFS").fixed(),
+        P ("tilt", "Tilt", 0.0f, 6.0f, 3.0f, "dB/oct").fixed() })
+{
+}
+
+juce::String AnalyzerBlock::formatValue (int i, float v) const
+{
+    switch (i)
+    {
+        case pRange:  return juce::String (juce::roundToInt (v)) + " dB";
+        case pSpeed:  return juce::String (juce::roundToInt (v * 100.0f)) + " %";
+        case pZoom:   return "x" + juce::String (v, v < 10.0f ? 1 : 0);
+        case pTarget: return juce::String (juce::roundToInt (v)) + " LUFS";
+        case pTilt:   return juce::String (v, 1) + " dB/oct";
+        default:      return Block::formatValue (i, v);
+    }
+}
+
+juce::String AnalyzerBlock::getDetail() const { return viewNames()[getChoice (pView)]; }
+
+std::vector<int> AnalyzerBlock::panelOrder() const
+{
+    // only the controls that do something in this view
+    switch (getChoice (pView))
+    {
+        case Goniometer: case Vectorscope:  return { pView, pZoom, pSpeed, pFreeze };
+        case Correlation: case Balance:     return { pView, pSpeed, pHold, pFreeze };
+        case Stereogram:                    return { pView, pRange, pSpeed, pResolution, pFreeze };
+        case Spectrogram: case MelSpectrogram: case Cepstrogram:
+                                            return { pView, pRange, pSpeed, pResolution, pChannel, pTilt, pFreeze };
+        case Chromagram:                    return { pView, pSpeed, pResolution, pChannel, pFreeze };
+        case Spectrum:                      return { pView, pRange, pSpeed, pTilt, pResolution, pSmoothing, pChannel, pHold, pFreeze };
+        case Rta:                           return { pView, pRange, pSpeed, pTilt, pChannel, pHold, pFreeze };
+        case Waterfall:                     return { pView, pRange, pSpeed, pTilt, pResolution, pChannel, pFreeze };
+        case Waveform:                      return { pView, pZoom, pSpeed, pChannel, pFreeze };
+        case Oscilloscope:                  return { pView, pZoom, pSpeed, pChannel, pFreeze };
+        case Loudness:                      return { pView, pTarget, pSpeed, pFreeze };
+        case Peak: case Rms:                return { pView, pRange, pHold };
+        case Vu:                            return { pView };
+        default:                            return { pView };
+    }
+}
+
+void AnalyzerBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
+{
+    const auto* l = b.getReadPointer (0);
+    const auto* r = b.getReadPointer (1);
+    auto w = written.load (std::memory_order_relaxed);
+    float pk = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        const auto at = (size_t) ((w + i) & (ringSize - 1));
+        ringL[at] = l[i];
+        ringR[at] = r[i];
+        pk = juce::jmax (pk, std::abs (l[i]), std::abs (r[i]));
+    }
+    written.store (w + n, std::memory_order_release);
+    updateMeters (pk, pk, 0.0f);
+}
+
+juce::int64 AnalyzerBlock::read (juce::int64 from, std::vector<float>& left, std::vector<float>& right, int max) const
+{
+    const auto now = written.load (std::memory_order_acquire);
+    if (now - from > ringSize - 4096) from = now - (ringSize - 4096);
+    const int n = (int) juce::jmin ((juce::int64) max, now - from);
+    left.resize ((size_t) juce::jmax (0, n));
+    right.resize ((size_t) juce::jmax (0, n));
+    for (int i = 0; i < n; ++i)
+    {
+        const auto at = (size_t) ((from + i) & (ringSize - 1));
+        left[(size_t) i] = ringL[at];
+        right[(size_t) i] = ringR[at];
+    }
+    return from + n;
+}
+
+void AnalyzerBlock::latest (int n, std::vector<float>& left, std::vector<float>& right) const
+{
+    n = juce::jlimit (0, ringSize - 4096, n);
+    read (written.load (std::memory_order_acquire) - n, left, right, n);
+}
+
 } // namespace rig

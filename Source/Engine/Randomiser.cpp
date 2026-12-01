@@ -3,7 +3,7 @@
 namespace rig
 {
 /** Blocks the dice never touch: locked ones, and tuners (a tool, not a sound). */
-static bool keeps (const Node& n) { return n.locked.load() || n.getType() == NodeType::Tuner; }
+static bool keeps (const Node& n) { return n.locked.load() || n.getType() == NodeType::Tuner || n.getType() == NodeType::Analyzer; }
 
 static std::vector<NodeType> builtInsFor (Category c)
 {
@@ -468,7 +468,7 @@ void Randomiser::randomiseSplit (Split& s, float amount)
 Node* Randomiser::randomiseType (const juce::String& id)
 {
     auto* n = engine.findNode (id);
-    if (n == nullptr || dynamic_cast<Block*> (n) == nullptr || n->getType() == NodeType::Tuner) return nullptr;
+    if (n == nullptr || dynamic_cast<Block*> (n) == nullptr || n->getType() == NodeType::Tuner || n->getType() == NodeType::Analyzer) return nullptr;
     auto fresh = makeRandom (categoryOf (*n), n);
     if (fresh == nullptr) return nullptr;
     return engine.replace (id, std::move (fresh));

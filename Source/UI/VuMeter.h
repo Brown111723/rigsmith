@@ -19,8 +19,8 @@ public:
         startTimerHz (60);
     }
 
-    /** The newest level (linear, 0..1+); the strongest since the last frame counts. */
-    void setLevel (float linear) { pending = juce::jmax (pending, std::abs (linear)); }
+    /** The newest level (linear, 0..1+): held until the next one arrives. */
+    void setLevel (float linear) { pending = std::abs (linear); }
 
     void paint (juce::Graphics& g) override
     {
@@ -90,7 +90,6 @@ private:
     void timerCallback() override
     {
         const float lin = pending;
-        pending = 0.0f;
         const float db = juce::Decibels::gainToDecibels (lin, -80.0f);
         const float target = db - ref;   // VU
         // VU ballistics: a second-order needle, 99 % of a step in about 300 ms, a little overshoot
