@@ -8,10 +8,10 @@ namespace rig
 class Engine;
 class TrimMeter;
 
-/** One effect, laid out the same way everywhere (Rigsmith's inspector, a Tracksmith insert, Keysmith's rack):
-    a title bar (its light and name, its kind on the right), a toolbar (on / off, dice, lock, presets, model),
-    the live display with IN / OUT meters on the left, and faders on the right - Mix always first - with an XY pad
-    for the two controls that belong together and buttons for its switches. Few knobs: faders, pads and buttons. */
+/** One effect, laid out the same way everywhere (Rigsmith's inspector, a Tracksmith insert, Keysmith's rack),
+    like a module in a pedal rack: a header (its light - click for on / off - name and kind, PRESET and MODEL,
+    dice, lock, fold), an IN / OUT strip down the left (meters you drag to trim, AUTO gain), the live display, and
+    one deck of controls under it: the pedal's own knobs, the big Mix, then the rest (knobs, switches, toggles). */
 class EffectPanel : public juce::Component,
                     private juce::Timer
 {
@@ -35,7 +35,7 @@ public:
     ~EffectPanel() override;
 
     Block& getBlock() noexcept { return block; }
-    static int preferredHeight() noexcept { return 320; }
+    static int preferredHeight() noexcept { return 340; }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -66,10 +66,13 @@ private:
     std::unique_ptr<FxDisplay> display;
     std::unique_ptr<TrimMeter> inMeter, outMeter;
 
-    juce::Rectangle<int> titleBar, toolBar, leftArea, rightArea, powerR, tagR, gripR;
+    juce::Rectangle<int> titleBar, toolBar, leftArea, rightArea, powerR, tagR, gripR,
+                         stripR, autoR, deckR, mixZone, toggleBox, presetLabelR, modelLabelR;
+    bool compact = false;   // collapsed: the display folded away, just the controls
     IconButton diceBtn { Icon::Dice, "Roll this effect's settings (tuning stays)" },
                lockBtn { Icon::Unlock, "Lock: the dice leave it alone" },
-               closeBtn { Icon::Close, "Remove this effect" };
+               closeBtn { Icon::Close, "Remove this effect" },
+               collapseBtn { Icon::Caret, "Fold the display away (just the controls) / back" };
     juce::ComboBox presets, model;
     int modelParam = -1;
     std::vector<int> factoryIds;
