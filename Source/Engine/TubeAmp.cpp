@@ -25,6 +25,12 @@ AmpElement follower (double rk, double bFrac, double rs = 100e3)
     return e;
 }
 AmpElement pot (double brightPf = 0) { AmpElement e; e.kind = AmpElement::GainPot; e.brightC = brightPf * 1e-12; return e; }
+/** A fixed network: a series resistor, bridged by a cap, into a load (a mixing resistor, a "470k / 470p"). */
+AmpElement net (double rSeries, double rLoad, double capPf)
+{
+    AmpElement e; e.kind = AmpElement::GainPot; e.fixedNet = true; e.rSeries = rSeries; e.rLoad = rLoad; e.brightC = capPf * 1e-12;
+    return e;
+}
 AmpElement divider (double r) { AmpElement e; e.kind = AmpElement::Divider; e.ratio = r; return e; }
 AmpElement toneStack() { AmpElement e; e.kind = AmpElement::Stack; return e; }
 
@@ -45,10 +51,9 @@ inline double fastTanhD (double x) noexcept
 }
 
 /** A log (audio) pot's attenuation at a rotation of 0..1: 10% of the signal at half way. */
-double audioTaper (double p) noexcept
+double audioTaper (double p, double k = 4.6) noexcept
 {
     p = juce::jlimit (0.0, 1.0, p);
-    constexpr double k = 4.6;
     return (std::exp (k * p) - 1.0) / (std::exp (k) - 1.0);
 }
 
@@ -194,7 +199,7 @@ const std::vector<TubeAmpModel>& TubeAmpBlock::models()
             c.pre = { tri (100e3, 1.5e3, 25e-6, 0.72, 0, 34e3), toneStack(), pot (120), tri (100e3, 1.5e3, 22e-6, 0.78), divider (0.45) };
             c.stack = stackParts (250e3, 250e3, 10e3, 100e3, 250, 100, 47);
             c.powerTube = L6; c.rect = SS; c.piGain = 16; c.piSwing = 70; c.tubes = 4; c.raa = 2000; c.biasPct = 60;
-            c.nfb = 0.06; c.presHz = 3000; c.bNoLoad = 470; c.c1 = 70e-6; c.trimDb = 1.2; c.watts = 85;
+            c.nfb = 0.06; c.presHz = 3000; c.bNoLoad = 470; c.c1 = 70e-6; c.trimDb = 7.9; c.watts = 85;
             c.spkRes = 85; c.spkResOhm = 30; c.otLow = 25; c.otHigh = 16000; 
             add ("Clean", "Blackface Clean", "Twin Reverb", c, { { "gain", 4.0f }, { "bass", 4.0f }, { "mid", 5.0f }, { "treble", 6.5f }, { "presence", 4.0f }, { "depth", 4.0f }, { "master", 6.0f } });
         }
@@ -203,7 +208,7 @@ const std::vector<TubeAmpModel>& TubeAmpBlock::models()
             c.pre = { tri (100e3, 820, 25e-6, 0.72, 0, 34e3), pot (0), tri (100e3, 820, 0, 0.78), follower (100e3, 0.8) , toneStack() };
             c.stack = stackParts (250e3, 1e6, 25e3, 56e3, 250, 20, 20);
             c.powerTube = L6; c.rect = GZ34; c.piGain = 25; c.piSwing = 55; c.tubes = 2; c.raa = 2000; c.biasPct = 75;
-            c.nfb = 0.07; c.presHz = 3000; c.bNoLoad = 440; c.c1 = 40e-6; c.trimDb = 6.6; c.watts = 40;
+            c.nfb = 0.07; c.presHz = 3000; c.bNoLoad = 440; c.c1 = 40e-6; c.trimDb = 4.1; c.watts = 40;
             c.spkRes = 75; c.spkResOhm = 35; c.otLow = 40; c.otHigh = 12000;
             add ("Crunch", "Tweed Bass", "'59 Bassman", c, { { "gain", 5.5f }, { "bass", 4.0f }, { "mid", 6.0f }, { "treble", 6.0f }, { "presence", 5.0f }, { "depth", 4.0f }, { "master", 6.0f } });
         }
@@ -238,8 +243,10 @@ const std::vector<TubeAmpModel>& TubeAmpBlock::models()
         }
         { // Marshall JCM800 2203: first stage, gain pot, the cold 10k stage, a third stage, follower, stack
             TubeCircuit c;
-            c.pre = { tri (100e3, 2.7e3, 0.68e-6, 0.68, 0, 34e3), divider (0.5), pot (470), tri (100e3, 10e3, 0, 0.72, 0, 45e3, 22e-9, 470e3),
-                      tri (100e3, 820, 0.68e-6, 0.76), follower (100e3, 0.8), toneStack() };
+            // V1a, the 470k / 470p into the gain pot, V1b cold (10k, unbypassed), the 470k / 470p into
+            // V2a's 470k leak, V2b following into the stack
+            c.pre = { tri (100e3, 2.7e3, 0.68e-6, 0.68, 0, 34e3), net (470e3, 1e6, 470), pot (0), tri (100e3, 10e3, 0, 0.72, 0, 150e3, 22e-9, 1e6),
+                      net (470e3, 470e3, 470), tri (100e3, 820, 0.68e-6, 0.76, 0, 240e3, 22e-9, 1e6), follower (100e3, 0.8), toneStack() };
             c.stack = stackParts (220e3, 1e6, 22e3, 33e3, 470, 22, 22);
             c.powerTube = EL34; c.rect = SS; c.piGain = 27; c.piSwing = 55; c.tubes = 4; c.raa = 1700; c.biasPct = 65;
             c.nfb = 0.045; c.presHz = 2500; c.bNoLoad = 470; c.c1 = 50e-6; c.trimDb = -1.9; c.watts = 100;
@@ -286,6 +293,12 @@ const std::vector<TubeAmpModel>& TubeAmpBlock::models()
             c.spkRes = 85; c.spkResOhm = 45; c.otLow = 25; c.otHigh = 13000;
             add ("High gain", "Rect", "Dual Rectifier", c, { { "gain", 6.0f }, { "bass", 6.0f }, { "mid", 3.5f }, { "treble", 6.0f }, { "presence", 6.0f }, { "depth", 5.5f }, { "master", 5.0f } });
         }
+        // the circuits fitted to captures of the real amps
+        auto fit = [&m] (const char* name, const std::function<void (TubeCircuit&)>& f) { for (auto& x : m) if (x.name == name) f (x.c); };
+        juce::ignoreUnused (fit);
+       #if ! defined (TUBEAMP_AS_DRAWN)
+        #include "TubeAmpFits.inc"
+       #endif
         return m;
     }();
     return v;
@@ -425,6 +438,12 @@ void TubeAmpBlock::onChoiceChanged (int param)
     const auto& c = m.c;
     // the knobs back to the amp's own, and its parts on the other pages
     for (int p : { pGain, pBass, pMid, pTreble, pPresence, pDepth, pMaster }) set (p, getSpecs()[(size_t) p].def);
+    partsFrom (c);
+    for (auto& [id, value] : m.stock) set (indexOf (id.toRawUTF8()), value);
+}
+
+void TubeAmpBlock::partsFrom (const TubeCircuit& c)
+{
     set (pPreTube, (float) c.preTube);
     set (pPowerTube, (float) c.powerTube);
     set (pRect, (float) c.rect);
@@ -436,13 +455,12 @@ void TubeAmpBlock::onChoiceChanged (int param)
     set (pXLow, (float) c.otLow);
     set (pXHigh, (float) c.otHigh);
     double bc = 0;
-    for (auto& e : c.pre) if (e.kind == AmpElement::GainPot) bc = e.brightC;
+    for (auto& e : c.pre) if (e.kind == AmpElement::GainPot && ! e.fixedNet) bc = e.brightC;
     set (pBrightCap, (float) (bc * 1e12));
     set (pBright, bc > 0.0 ? 1.0f : 0.0f);
     for (int p : { pCathode, pBlocking, pSag, pRecovery, pSpkResAmt, pSpkHf, pXDrive }) set (p, 5.0f);
     for (int p : { pInTrim, pBoost, pPreBias, pHum, pEqLow, pEqLoMid, pEqHiMid, pEqHigh, pComp, pGate }) set (p, 0.0f);
     set (pMatch, 100.0f); set (pBplus, 100.0f); set (pLowCut, 20.0f); set (pHiCut, 20000.0f);
-    for (auto& [id, value] : m.stock) set (indexOf (id.toRawUTF8()), value);
 }
 
 int TubeAmpBlock::getLatency() const noexcept
@@ -452,7 +470,7 @@ int TubeAmpBlock::getLatency() const noexcept
 
 float TubeAmpBlock::responseDb (double hz) const
 {
-    const auto& c = model().c;
+    const auto c = circuit();
     const double mid = c.fixedMid >= 0.0 ? c.fixedMid : get (pMid) / 10.0;
     const double ref = ToneStack::magnitude (c.stack, 700.0, 0.5, c.fixedMid >= 0.0 ? c.fixedMid : 0.5, 0.5);
     const double m = ToneStack::magnitude (c.stack, hz, get (pTreble) / 10.0, mid, get (pBass) / 10.0);
@@ -524,7 +542,7 @@ void TubeAmpBlock::prepareImpl (double sr, int block)
 
 TubeCircuit TubeAmpBlock::circuit() const noexcept
 {
-    auto c = model().c;
+    auto c = custom.has_value() ? *custom : model().c;
     c.preTube = juce::jlimit (0, (int) preampTubes().size() - 1, getChoice (pPreTube));
     c.powerTube = juce::jlimit (0, (int) powerTubes().size() - 1, getChoice (pPowerTube));
     c.rect = juce::jlimit (0, 3, getChoice (pRect));
@@ -562,25 +580,24 @@ void TubeAmpBlock::design() noexcept
         s.rk = e.rk * (k == lastTriode ? preBias : 1.0);
         s.gk = e.ck > 0.0 ? 2.0 * e.ck * ckMul / T : 0.0;
         s.gcc = 2.0 * e.cc / T;
-        s.kgc = pre->kgc * blockMul;
+        s.kgc = pre->kgc * blockMul * c.gridK;
         s.lpA = e.lpHz > 0.0 ? std::exp (-twoPi * e.lpHz / fs) : 0.0;
-        if (e.kind == AmpElement::GainPot)
+        s.fixedNet = e.fixedNet; s.rUp = e.rSeries; s.rLow = e.rLoad;
+        if (e.kind == AmpElement::GainPot && e.fixedNet) s.brA = e.brightC;
+        if (e.kind == AmpElement::GainPot && ! e.fixedNet)
         {
-            // the bright cap bridges the pot's top half: all treble at low gain, none flat out
-            const double a = audioTaper (get (pGain) / 10.0);
-            const double cap = bright ? (brightC > 1e-13 ? brightC : 120e-12) : 0.0;
-            const double rUp = juce::jmax (1.0, (1.0 - a) * 1e6);
-            s.brA = cap > 1e-13 ? std::exp (-twoPi * juce::jmin (fs * 0.45, 1.0 / (twoPi * rUp * cap)) / fs) : 1.0;
+            // the bright cap across the pot's top part (worked out each sample, as the pot turns)
+            s.brA = bright ? (brightC > 1e-13 ? brightC : 120e-12) : 0.0;
         }
     }
-    gainT = audioTaper (get (pGain) / 10.0);
-    masterT = audioTaper (get (pMaster) / 10.0);
+    gainT = audioTaper (get (pGain) / 10.0, c.taperK);
+    masterT = audioTaper (get (pMaster) / 10.0, c.taperK);
     smoothA = std::exp (-1.0 / (0.01 * fs));
 
     const double mid = c.fixedMid >= 0.0 ? c.fixedMid : get (pMid) / 10.0;
     stack.design (c.stack, fs, get (pTreble) / 10.0, mid, get (pBass) / 10.0);
 
-    inScale = 1.5 * dbToGain (get (pInTrim) + get (pBoost));
+    inScale = 1.5 * dbToGain ((float) (get (pInTrim) + get (pBoost) + c.inputDb));
     lowCutA = std::exp (-twoPi * get (pLowCut) / fs);
     hiCutOn = get (pHiCut) < 19900.0f;
     hiCutA = std::exp (-twoPi * get (pHiCut) / fs);
@@ -595,7 +612,7 @@ void TubeAmpBlock::design() noexcept
     presA = std::exp (-twoPi * get (pPresFreq) / fs);
     depthA = std::exp (-twoPi * get (pDepthFreq) / fs);
     pgGcc = 2.0 * c.pgCc / T;
-    pgKgc = pwr->kgc * blockMul;
+    pgKgc = pwr->kgc * blockMul * c.gridK;
     imbalance = get (pHum) * 0.006;
     humAmt = get (pHum) * 0.004;
 
@@ -639,6 +656,10 @@ void TubeAmpBlock::design() noexcept
     eqLoMid.peak (baseRate, 400.0, 0.8, get (pEqLoMid));
     eqHiMid.peak (baseRate, 1800.0, 0.8, get (pEqHiMid));
     eqHigh.shelf (baseRate, 5000.0, get (pEqHigh), true);
+    voiceOn = std::abs (c.voiceLowDb) + std::abs (c.voiceMidDb) + std::abs (c.voiceHighDb) > 0.01;
+    voLow.shelf (baseRate, 120.0, c.voiceLowDb, false);
+    voMid.peak (baseRate, juce::jlimit (100.0, 8000.0, c.voiceMidHz), juce::jlimit (0.3, 4.0, c.voiceMidQ), c.voiceMidDb);
+    voHigh.shelf (baseRate, 4000.0, c.voiceHighDb, true);
 
     // dynamics
     compRatio = 1.0 + get (pComp) * 0.6;
@@ -736,6 +757,7 @@ void TubeAmpBlock::operatingPoint() noexcept
     lowCutZ = hiCutZ = 0;
     dcZ = 0;
     fade = 0;
+    voLow.reset(); voMid.reset(); voHigh.reset();
 }
 
 //==============================================================================
@@ -856,10 +878,19 @@ double TubeAmpBlock::tick (double vin) noexcept
             }
             case AmpElement::GainPot:
             {
-                if (s.brA < 1.0)
+                if (s.fixedNet && s.brA <= 0.0) x *= s.rLow / (s.rUp + s.rLow);
+                else if (s.brA > 0.0)
                 {
-                    const double hp = x - (s.brZ = x + s.brA * (s.brZ - x));
-                    x = x * gainS + hp * (1.0 - gainS);
+                    // the wiper between the top part (bridged by the cap) and the bottom part: a shelf
+                    // from the pot's setting up to full level, starting where the cap meets the top part
+                    const double rUp = s.fixedNet ? s.rUp : juce::jmax (10.0, (1.0 - gainS) * 1e6);
+                    const double rLow = s.fixedNet ? s.rLow : juce::jmax (10.0, gainS * 1e6);
+                    const double a = rLow / (rUp + rLow);
+                    const double K = 2.0 * fs, tz = s.brA * rUp, tp = s.brA * rUp * rLow / (rUp + rLow);
+                    const double d0 = 1.0 / (1.0 + tp * K);
+                    const double y = a * (1.0 + tz * K) * d0 * x + s.brZ;
+                    s.brZ = a * (1.0 - tz * K) * d0 * x - (1.0 - tp * K) * d0 * y;
+                    x = y;
                 }
                 else x *= gainS;
                 break;
@@ -914,9 +945,11 @@ double TubeAmpBlock::tick (double vin) noexcept
     const double zd = re + 1.0 / gleSum + 1.0 / gp;
     const double vh = -hLeNow / gleSum + (hCNow - hLrNow) / gp;
 
-    // Newton on the secondary voltage: both plates, the transformer's magnetising current, the load
-    double v = vs, iaN = 0, ibN = 0, isec = 0;
-    for (int it = 0; it < 4; ++it)
+    // the secondary voltage: both plates, the transformer's magnetising current, the load. F(v) only
+    // rises, but steeply until a plate bottoms out and then flatly: Newton's method, kept inside a
+    // bracket that bisection narrows whenever a step would leave it
+    double iaN = 0, ibN = 0, isec = 0;
+    auto eval = [&] (double v, double& dF) noexcept
     {
         const double va = b1 - nHalf * v - vkP, vb = b1 + nHalf * v - vkP;
         const double ka = va > 0.0 ? atanPos (va / kvb) : 0.0, kb = vb > 0.0 ? atanPos (vb / kvb) : 0.0;
@@ -925,14 +958,24 @@ double TubeAmpBlock::tick (double vin) noexcept
         const double fl = flux + 0.5 * T * (vsPrev + v);
         const double r = fl / fluxSat, r2 = r * r;
         const double im = fl / lm * (1.0 + r2 * r2);
-        const double dim = (1.0 + 5.0 * r2 * r2) / lm * 0.5 * T;
         isec = nHalf * tps * (iaN - ibN) - im;
-        const double F = v - zd * isec - vh;
-        const double dF = 1.0 + zd * (nHalf * nHalf * tps * (ga + gb) + dim);
-        const double step = F / dF;
-        v -= step;
-        if (std::abs (step) < 1.0e-3) break;
+        dF = 1.0 + zd * (nHalf * nHalf * tps * (ga + gb) + (1.0 + 5.0 * r2 * r2) / lm * 0.5 * T);
+        return v - zd * isec - vh;
+    };
+    const double span = (b1 + 50.0) / nHalf + 10.0;
+    double lo = -span, hi = span, v = juce::jlimit (lo, hi, vs);
+    for (int it = 0; it < 24; ++it)
+    {
+        double dF;
+        const double F = eval (v, dF);
+        if (F < 0.0) lo = v; else hi = v;
+        double next = v - F / dF;
+        if (! (next > lo && next < hi)) next = 0.5 * (lo + hi);
+        const bool done = std::abs (next - v) < 1.0e-3;
+        v = next;
+        if (done || hi - lo < 1.0e-3) break;
     }
+    { double dF; eval (v, dF); }   // the currents at the answer
     vs = juce::jlimit (-4.0 * vRated, 4.0 * vRated, v);
     flux = (flux + 0.5 * T * (vsPrev + vs)) * (1.0 - 2.0e-6);
     vsPrev = vs;
@@ -991,6 +1034,7 @@ void TubeAmpBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
     bool changed = false;
     for (int p = 0; p < numTubeParams; ++p)
         if (p != pPage && last[(size_t) p] != get (p)) { last[(size_t) p] = get (p); changed = true; }
+    if (watchReset) { watchReset = false; changed = true; dcWatch.invalidate(); }
     if (changed) design();
 
     auto* l = b.getWritePointer (0);
@@ -1036,6 +1080,7 @@ void TubeAmpBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
         double y = m[i];
         dcZ = y + dcA * (dcZ - y);
         y -= dcZ;
+        if (voiceOn) y = voHigh.run (voMid.run (voLow.run (y)));
         if (eqOn) y = eqHigh.run (eqHiMid.run (eqLoMid.run (eqLow.run (y))));
         if (fade < 8192) y *= (double) fade++ / 8192.0;
         const float out = (float) (juce::jlimit (-4.0, 4.0, y) * levelG);

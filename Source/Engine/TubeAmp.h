@@ -54,6 +54,9 @@ struct AmpElement
     double rp = 100e3, rk = 1.5e3, ck = 22e-6, cc = 22e-9, rg = 1e6, rs = 40e3, bFrac = 0.8, lpHz = 0;
     double ratio = 1.0;      // a divider (mixing resistors)
     double brightC = 0.0;    // a gain pot's bright cap (F)
+    // a fixed network instead of the gain pot: a series resistor (bridged by brightC) into a load
+    bool fixedNet = false;
+    double rSeries = 470e3, rLoad = 1e6;
 };
 
 /** A whole amp, part by part. */
@@ -76,6 +79,11 @@ struct TubeCircuit
     double spkRes = 85, spkResOhm = 40, spkLe = 0.45e-3;
     double watts = 100;
     double trimDb = 0;                        // level match between models
+    double gridK = 1.0;                       // grid current, against the valve's own (fitted)
+    double taperK = 4.6;                      // the gain and master pots' log taper (4.6: 10% at half way)
+    double inputDb = 0;                       // the input's sensitivity (fitted to captures of the real amp)
+    // what the parts above don't account for, fitted to captures: a gentle linear voicing after the speaker
+    double voiceLowDb = 0, voiceMidHz = 800, voiceMidDb = 0, voiceMidQ = 0.7, voiceHighDb = 0;
 };
 
 struct TubeAmpModel
@@ -131,6 +139,9 @@ public:
     static const std::vector<TubeCurve>& preampTubes();
     static const std::vector<TubeCurve>& powerTubes();
     const TubeAmpModel& model() const;
+    /** The fitter (and tests): play a circuit of its own instead of the model's (keeping its tube and rectifier picks). */
+    void setCircuit (const TubeCircuit& c) { custom = c; watchReset = true; partsFrom (c); }
+    TubeCircuit currentCircuit() const noexcept { return circuit(); }
 
     /** Measurement hooks (tests): the plate supply now, the first stage's idle plate current (mA). */
     float supplyVolts() const noexcept { return (float) b1; }
@@ -154,6 +165,8 @@ private:
         double ip = 0, vk = 0, ick = 0, ipQ = 0, vpQ = 0, vkQ = 0, srcDc = 0;
         // Miller roll-off, the gain pot's bright cap
         double lpA = 0, lpZ = 0, brA = 0, brZ = 0;
+        bool fixedNet = false;
+        double rUp = 0, rLow = 0;
     };
     struct Biquad
     {
@@ -165,6 +178,8 @@ private:
     };
     struct Grid { double vc = 0, ic = 0; };
 
+    /** The pages' settings that come from the circuit (valves, bias, feedback, speaker...). */
+    void partsFrom (const TubeCircuit&);
     void design() noexcept;
     void operatingPoint() noexcept;
     void biasPoint() noexcept;
@@ -212,6 +227,10 @@ private:
     double compEnv = 0, compRatio = 1, compAtt = 0, compRel = 0, gateEnv = 0, gateThr = 0, gateGain = 1, gateA = 0;
     int fade = 0;
     std::array<float, numTubeParams> last {};
+    std::optional<TubeCircuit> custom;
+    bool watchReset = false;
+    Biquad voLow, voMid, voHigh;
+    bool voiceOn = false;
     ChangeWatch dcWatch;
 };
 

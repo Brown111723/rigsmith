@@ -144,6 +144,8 @@ int runCalibrateAmps();
 int runAmpReport();
 int runTubeReport();
 int runTubeDebug (int, float, float);
+int runTubeResponse (int, float, float);
+namespace rig { int runFit (const juce::File&, int); }
 
 int main (int argc, char** argv)
 {
@@ -177,6 +179,8 @@ int main (int argc, char** argv)
         if (juce::String (argv[a]) == "--calibrate-amps") return runCalibrateAmps();
         if (juce::String (argv[a]) == "--amps") return runAmpReport();
         if (juce::String (argv[a]) == "--tubes") return runTubeReport();
+        if (juce::String (argv[a]) == "--fit") return rig::runFit (juce::File (argv[a + 1]), a + 2 < argc ? juce::String (argv[a + 2]).getIntValue() : 40);
+        if (juce::String (argv[a]) == "--tuberesp") return runTubeResponse (juce::String (argv[a + 1]).getIntValue(), (float) juce::String (argv[a + 2]).getDoubleValue(), (float) juce::String (argv[a + 3]).getDoubleValue());
         if (juce::String (argv[a]) == "--tubedebug") return runTubeDebug (juce::String (argv[a + 1]).getIntValue(), (float) juce::String (argv[a + 2]).getDoubleValue(), (float) juce::String (argv[a + 3]).getDoubleValue());
         if (juce::String (argv[a]) == "--calibrate") return runCalibrate (models);
     }

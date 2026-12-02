@@ -224,6 +224,7 @@ if(RIGSMITH_TESTS)
     target_sources(RigsmithTests PRIVATE
         Tests/EngineTests.cpp
         Tests/Bench.cpp
+        Tests/Fit.cpp
         Source/Engine/Nodes.cpp
         Source/Engine/Blocks.cpp
         Source/Engine/Modulation.cpp

@@ -438,6 +438,7 @@ int runTubeDebug (int m, float gain, float amp)
     TubeAmpBlock a;
     a.set (TubeAmpBlock::pModel, (float) m); a.onChoiceChanged (TubeAmpBlock::pModel);
     a.set (TubeAmpBlock::pGain, gain);
+    if (auto mv = juce::SystemStats::getEnvironmentVariable ("TUBE_MASTER", ""); mv.isNotEmpty()) a.set (TubeAmpBlock::pMaster, mv.getFloatValue());
     a.prepare (sr, 128);
     std::printf ("after prepare: %s\n", a.debugState().toRawUTF8());
     juce::AudioBuffer<float> buf (2, 128);
@@ -451,6 +452,31 @@ int runTubeDebug (int m, float gain, float amp)
         a.process (buf, 128);
         if (blk % 50 == 0 || blk < 3)
             std::printf ("blk %d out pk %.3f s0 %.4f s1 %.4f s2 %.4f: %s\n", blk, buf.getMagnitude (0, 0, 128), buf.getSample (0, 0), buf.getSample (0, 1), buf.getSample (0, 2), a.debugState().toRawUTF8());
+    }
+    return 0;
+}
+
+int runTubeResponse (int m, float gain, float amp)
+{
+    const double sr = 48000.0;
+    for (double hz : { 60.0, 100.0, 200.0, 400.0, 800.0, 1600.0, 3200.0, 6400.0, 10000.0 })
+    {
+        TubeAmpBlock a;
+        a.set (TubeAmpBlock::pModel, (float) m); a.onChoiceChanged (TubeAmpBlock::pModel);
+        a.set (TubeAmpBlock::pGain, gain);
+        if (auto mv = juce::SystemStats::getEnvironmentVariable ("TUBE_MASTER", ""); mv.isNotEmpty()) a.set (TubeAmpBlock::pMaster, mv.getFloatValue());
+        a.prepare (sr, 128);
+        juce::AudioBuffer<float> buf (2, 128);
+        double re = 0, im = 0;
+        const int blocks = 150;
+        for (int b = 0; b < blocks; ++b)
+        {
+            for (int i = 0; i < 128; ++i) { const float v = amp * (float) std::sin (juce::MathConstants<double>::twoPi * hz * (b * 128 + i) / sr); buf.setSample (0, i, v); buf.setSample (1, i, v); }
+            a.process (buf, 128);
+            if (b >= blocks - 50)
+                for (int i = 0; i < 128; ++i) { const double ph = juce::MathConstants<double>::twoPi * hz * (b * 128 + i) / sr; re += buf.getSample (0, i) * std::cos (ph); im += buf.getSample (0, i) * std::sin (ph); }
+        }
+        std::printf ("%6.0f Hz  %6.1f dB\n", hz, 20.0 * std::log10 (std::sqrt (re * re + im * im) / (50 * 64) + 1e-12));
     }
     return 0;
 }
