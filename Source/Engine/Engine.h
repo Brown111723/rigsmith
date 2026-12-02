@@ -4,6 +4,7 @@
 #include "Blocks.h"
 #include "Pedals.h"
 #include "Amp.h"
+#include "TubeAmp.h"
 #include "Voice.h"
 #include "Cab.h"
 #include "NamBlock.h"

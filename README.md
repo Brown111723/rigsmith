@@ -20,6 +20,13 @@ A standalone Windows guitar rig built around **Neural Amp Modeler**, with a flex
 
 ![A randomised rig: three NAM amps with their cabs in parallel, then delay and shimmer reverb](docs/screenshot-random.png)
 
+## New in 0.23
+
+- **Tube Amp**: a new amp built part by part and solved as a circuit every sample, 4x oversampled. Every preamp valve is a real stage (plate load, cathode resistor and bypass cap, grid current through the source impedance charging the coupling cap, so it blocks and recovers as the real thing does), cathode followers, the amp's actual tone stack, a long-tailed-pair phase inverter, push-pull power valves (fixed or cathode biased) on an output transformer that saturates, driving a speaker's impedance (its resonance and voice coil) with negative feedback that Presence and Depth shape, and a power supply whose rectifier and filter caps sag under every stage's real current.
+  - **Ten amps**: Blackface Clean, Tweed Bass, Chime 30, Class A 15, Plexi 100, Brit 800, Smooth OD, Mark Lead, Lead 5, Rect.
+  - **Pages** like a modeller's: Basic, Preamp (valve type, input trim and boost, cathode bypass, bright cap, preamp bias, blocking, low / high cut), Power Amp (valve type, bias, negative feedback, transformer match, presence and depth frequencies), Supply (rectifier, sag, B+, filter caps, hum), Speaker (resonance, its amount, voice coil, transformer drive, low and high), EQ and Dynamics.
+- **A/B Compare** (a split mode): every path runs, one is heard at a time at the same loudness as path A (learnt as you play), so the louder one doesn't win. **Blind test** shuffles the paths behind X, Y... until you press Reveal. Put the Tube Amp on one path and a NAM capture on the other.
+
 ## New in 0.16
 
 - **Keysmith**: the same engine as an instrument (built into Tracksmith). MIDI in, and two new sound sources in front of the effects instead of an amp:

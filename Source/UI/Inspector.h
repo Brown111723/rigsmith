@@ -238,6 +238,11 @@ private:
     struct Strip;
     juce::OwnedArray<Strip> strips;
     juce::TextButton addPathButton { "+ Add path" };
+    // A/B Compare: a button per path, a blind test, level matching
+    juce::OwnedArray<juce::TextButton> listenButtons;
+    juce::TextButton blindButton { "Blind test" };
+    juce::ToggleButton matchButton { "Match levels" };
+    juce::String revealText;
 
     // big blocks (Keysmith's Synth / Sampler): the controls in titled groups
     struct Group

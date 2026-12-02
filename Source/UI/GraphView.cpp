@@ -145,7 +145,7 @@ BlockCard::Form BlockCard::form() const
     }
     if (auto* ir = dynamic_cast<const IrBlock*> (&node)) return ir->getGear() == Gear::Space ? Form::Pedal : Form::Cab;
     if (node.getType() == NodeType::Cab) return Form::Cab;
-    if (node.getType() == NodeType::Amp) return Form::Head;
+    if (node.getType() == NodeType::Amp || node.getType() == NodeType::TubeAmp) return Form::Head;
     return Form::Pedal;
 }
 
@@ -1258,7 +1258,9 @@ struct SplitView::Pill : public juce::Component,
         g.setColour (b.mute.load() ? muted : c.brighter (0.25f));
         g.setFont (mono (10.5f));
         juce::String label = juce::String::charToString ((juce::juce_wchar) ('A' + index)) + " ";
-        if (b.mute.load()) label << "M";
+        if (split.getMode() == SplitMode::Compare)
+            label << (split.blind.load() ? juce::String ("?") : split.listen.load() == index ? juce::String ("ON") : juce::String ("-"));
+        else if (b.mute.load()) label << "M";
         else label << juce::roundToInt (b.level.load() * 100.0f) << "%";
         if (b.phase.load()) label << " " << juce::String::charToString ((juce::juce_wchar) 0x00d8);
         g.drawText (label, getLocalBounds(), juce::Justification::centred);
@@ -1268,12 +1270,19 @@ struct SplitView::Pill : public juce::Component,
     {
         host.select (split.id);
         if (e.mods.isPopupMenu()) { host.showBranchMenu (split, index, this); return; }
+        if (split.getMode() == SplitMode::Compare)
+        {
+            // A/B: a click listens to this path (not in a blind test: that would give it away)
+            if (! split.blind.load()) split.listen = index;
+            if (auto* p = getParentComponent()) p->repaint();
+            return;
+        }
         startLevel = split.branches[(size_t) index]->level.load();
     }
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (e.mods.isPopupMenu()) return;
+        if (e.mods.isPopupMenu() || split.getMode() == SplitMode::Compare) return;
         const float v = startLevel - (float) e.getDistanceFromDragStartY() / 160.0f;
         split.setLevel (index, v, true);
         host.getEngine().storeScene();
@@ -1591,6 +1600,7 @@ juce::uint64 SplitView::signature() const
     mix (host.getSelectedId() == split.id ? 1u : 0u);
     mix (split.bypassed.load() ? 1u : 0u);
     mix ((juce::uint64) split.mode.load());
+    mix ((juce::uint64) (split.listen.load() * 2 + (split.blind.load() ? 1 : 0)));
     mix ((juce::uint64) juce::roundToInt (split.xoverLow.load()) * 100000u + (juce::uint64) juce::roundToInt (split.xoverHigh.load()));
     for (auto& b : split.branches)
     {

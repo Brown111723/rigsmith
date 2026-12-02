@@ -1,5 +1,6 @@
 #include "FactoryPresets.h"
 #include "Amp.h"
+#include "TubeAmp.h"
 
 namespace rig
 {
@@ -12,6 +13,16 @@ namespace
     float amp (const char* name)
     {
         const auto& ms = AmpBlock::models();
+        for (int i = 0; i < (int) ms.size(); ++i)
+            if (ms[(size_t) i].name.containsIgnoreCase (name) || ms[(size_t) i].aka.containsIgnoreCase (name)) return (float) i;
+        jassertfalse;
+        return 0.0f;
+    }
+
+    /** A Tube Amp model's index by (part of) its name. */
+    float tube (const char* name)
+    {
+        const auto& ms = TubeAmpBlock::models();
         for (int i = 0; i < (int) ms.size(); ++i)
             if (ms[(size_t) i].name.containsIgnoreCase (name) || ms[(size_t) i].aka.containsIgnoreCase (name)) return (float) i;
         jassertfalse;
@@ -337,6 +348,18 @@ namespace
             fp ("Round: drive on", "The saturated second gain stage", { { "model", 8 }, { "voice", 1 }, { "drive", 5.5f }, { "bass", 5.5f }, { "mid", 6 }, { "midfreq", 650 }, { "treble", 4.5f }, { "blend", 0 } }),
             fp ("Snarl: synth bass", "Brassy fuzz against a clean low end", { { "model", 9 }, { "voice", 0 }, { "drive", 7 }, { "tone", 6 }, { "blend", 40 } }),
         };
+        m[NodeType::TubeAmp] = {
+            fp ("Sparkling clean", "Blackface glass: bright on, lots of headroom", { { "model", tube ("Blackface") }, { "gain", 3.5f }, { "bright", 1 }, { "treble", 6.5f }, { "mid", 4 }, { "bass", 4.5f }, { "master", 6 } }),
+            fp ("Tweed breakup", "Cranked Bassman: sag from the GZ34, hair when you dig in", { { "model", tube ("Tweed") }, { "gain", 7.5f }, { "treble", 6 }, { "mid", 6 }, { "bass", 3.5f }, { "master", 7 }, { "sag", 7 } }),
+            fp ("Chime and jangle", "Top Boost, no feedback: open and glassy", { { "model", tube ("Chime") }, { "gain", 4.5f }, { "treble", 7 }, { "bass", 4 }, { "presence", 7 } }),
+            fp ("Plexi roar", "Volume up, bass down: the power tubes doing the work", { { "model", tube ("Plexi") }, { "gain", 8.5f }, { "bass", 3 }, { "mid", 8 }, { "treble", 6.5f }, { "presence", 6 }, { "master", 8 } }),
+            fp ("Brown sound", "Plexi with a boost, variac'd down a touch", { { "model", tube ("Plexi") }, { "gain", 9.5f }, { "boost", 8 }, { "bass", 2.5f }, { "mid", 7 }, { "treble", 6.5f }, { "presence", 7 }, { "master", 7 }, { "bplus", 92 } }),
+            fp ("Eighties rock", "JCM800 with a tightening boost", { { "model", tube ("Brit 800") }, { "gain", 7.5f }, { "boost", 6 }, { "lowcut", 90 }, { "bass", 4 }, { "mid", 7 }, { "treble", 6.5f }, { "presence", 6 } }),
+            fp ("Singing lead", "Smooth overdrive: sustain for days", { { "model", tube ("Smooth") }, { "gain", 7 }, { "mid", 7 }, { "treble", 5 }, { "presence", 4.5f } }),
+            fp ("Modern metal", "Rectifier, tight and gated", { { "model", tube ("Rect") }, { "gain", 7.5f }, { "boost", 6 }, { "lowcut", 110 }, { "bass", 6 }, { "mid", 3.5f }, { "treble", 6.5f }, { "gate", 4 } }),
+            fp ("Lead chug", "5150: palm-mute crunch, solo-ready", { { "model", tube ("5150") }, { "gain", 6.5f }, { "lowcut", 80 }, { "bass", 5 }, { "mid", 5.5f }, { "treble", 6 }, { "gate", 3 } }),
+            fp ("Mark solo", "IIC+ lead: the stack up front, scooped and searing", { { "model", tube ("Mark") }, { "gain", 7 }, { "bass", 2.5f }, { "mid", 3.5f }, { "treble", 7.5f }, { "eqlomid", -3 }, { "eqlow", 2 } }) };
+
         m[NodeType::Amp] = {
             fp ("Glass: glassy clean", "Bright on, mids scooped a touch: country, funk, jazz-pop", { { "model", amp ("Twin") }, { "voice", 1 }, { "gain", 4 }, { "treble", 6.5f }, { "mid", 4 }, { "bass", 4 } }),
             fp ("Glass: warm jazz", "Bright off, treble down, volume low", { { "model", amp ("Twin") }, { "voice", 0 }, { "gain", 3 }, { "treble", 3.5f }, { "mid", 6 }, { "bass", 6 } }),

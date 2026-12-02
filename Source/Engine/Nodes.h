@@ -25,7 +25,9 @@ enum class NodeType
     // v0.16: Keysmith's sound sources (they play MIDI notes)
     Synth, Sampler,
     // v0.20: meters and scopes (pass the sound through untouched)
-    Analyzer
+    Analyzer,
+    // v0.23: the component-level tube amp
+    TubeAmp
 };
 
 juce::String nodeTypeToString (NodeType);
@@ -400,7 +402,7 @@ protected:
 };
 
 //==============================================================================
-enum class SplitMode { Split = 0, Parallel, Crossover, Stereo };
+enum class SplitMode { Split = 0, Parallel, Crossover, Stereo, Compare };
 juce::String splitModeName (SplitMode);
 
 /** Sends one signal down several Chains and mixes them back together.
@@ -423,6 +425,8 @@ public:
         juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::None> delay { 1 };
         juce::dsp::LinkwitzRileyFilter<float> xA, xB;
         int compensation = 0;
+        double power = 0;                              // Compare: this path's loudness (mean square, slow)
+        std::atomic<float> matchDb { 0.0f };           // Compare: the trim that matches it to path A
 
         void prepare (double sr, int maxBlock);
     };
@@ -447,6 +451,16 @@ public:
     std::atomic<int> mode { (int) SplitMode::Split };
     std::atomic<float> xoverLow { 250.0f }, xoverHigh { 2500.0f };
     std::atomic<bool> autoGainSum { true };
+
+    //--- Compare (A/B): every path runs, one is heard, all at the same loudness ---
+    std::atomic<int> listen { 0 };
+    std::atomic<bool> matchLevels { true };
+    /** A blind test: the paths are heard as X, Y... in a shuffled order until revealed. */
+    std::atomic<bool> blind { false };
+    std::array<int, 8> blindOrder {};
+    void startBlind();
+    /** Which path a blind letter is (the path itself when not blind). */
+    int pathOfLetter (int letter) const noexcept { return blind.load() ? blindOrder[(size_t) juce::jlimit (0, 7, letter)] : letter; }
 
 protected:
     void prepareImpl (double sr, int block) override;

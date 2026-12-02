@@ -15,7 +15,7 @@ static const std::pair<NodeType, const char*> typeNames[] = {
     { NodeType::Cab, "cab" }, { NodeType::BassDrive, "bassdrive" },
     { NodeType::Amp, "amp" }, { NodeType::AcousticBody, "acousticbody" }, { NodeType::AcousticPre, "acousticpre" },
     { NodeType::VoiceStrip, "voicestrip" }, { NodeType::DeEsser, "deesser" }, { NodeType::PitchCorrect, "pitchcorrect" },
-    { NodeType::Harmonizer, "harmonizer" }, { NodeType::Synth, "synth" }, { NodeType::Sampler, "sampler" }
+    { NodeType::Harmonizer, "harmonizer" }, { NodeType::TubeAmp, "tubeamp" }, { NodeType::Synth, "synth" }, { NodeType::Sampler, "sampler" }
 };
 
 const std::vector<NodeType>& sourceTypes()
@@ -29,7 +29,7 @@ const std::vector<std::pair<juce::String, std::vector<NodeType>>>& builtInGroups
     static const std::vector<std::pair<juce::String, std::vector<NodeType>>> groups {
         { "Dynamics",       { NodeType::Gate, NodeType::Comp, NodeType::Limiter, NodeType::Expander, NodeType::Transient, NodeType::Swell } },
         { "Drive",          { NodeType::Overdrive, NodeType::Distortion, NodeType::Fuzz, NodeType::Boost, NodeType::Crusher } },
-        { "Amp & Cabinet",  { NodeType::Amp, NodeType::Cab } },
+        { "Amp & Cabinet",  { NodeType::TubeAmp, NodeType::Amp, NodeType::Cab } },
         { "Bass",           { NodeType::BassDrive } },
         { "EQ & Filter",    { NodeType::Eq, NodeType::Wah } },
         { "Modulation",     { NodeType::Chorus, NodeType::Flanger, NodeType::Phaser, NodeType::Tremolo, NodeType::Vibe, NodeType::Rotary } },
@@ -55,6 +55,7 @@ juce::String builtInMenuName (NodeType t)
         case NodeType::BassDrive: return "Bass Preamp / Drive";
         case NodeType::Cab:       return "Cabinet (speaker + mic, no IR needed)";
         case NodeType::Amp:       return "Amp (26 tube and solid-state amps)";
+        case NodeType::TubeAmp:   return "Tube Amp (built part by part)";
         case NodeType::AcousticBody: return "Acoustic Sim (electric to acoustic)";
         case NodeType::AcousticPre:  return "Acoustic Preamp / DI";
         case NodeType::VoiceStrip:   return "Vocal Strip (channel strip)";
@@ -104,6 +105,7 @@ juce::String builtInBlurb (NodeType t)
         case NodeType::Distortion: return "10 classic distortions: DS-1, RAT, Tube Screamer, Big Muff, Metal Zone, HM-2, Shredmaster, OCD, Distortion+, BE-OD";
         case NodeType::BassDrive: return "10 bass preamps and drives: SansAmp, Darkglass B3K / B7K / Alpha-Omega, SVT, M80, Bass Big Muff, ODB-3, Tone Hammer, Brassmaster";
         case NodeType::Cab:       return "10 guitar and 5 bass cabinets, 5 mics: drag the mic across the cone. No IR file needed";
+        case NodeType::TubeAmp:   return "Every valve, cap and transformer solved as a circuit: 10 amps, pages like a modeller (preamp, power amp, supply, speaker)";
         case NodeType::Amp:       return "Twin, Deluxe, AC30, JC-120, Bassman, Plexi, JCM800, Rectifier, Mark IIC+, 5150, SLO and more, 4 bass amps, and Studio";
         case NodeType::AcousticBody: return "Your electric as a dreadnought, jumbo, parlour, nylon-string, 12-string or resonator";
         case NodeType::AcousticPre:  return "For an acoustic's own pickup: EQ, feedback notch, body image, comp (Venue DI, Platinum, Aura, Felix, PZ-Pre)";
@@ -201,7 +203,7 @@ Category categoryForBuiltIn (NodeType t)
         case NodeType::Overdrive: case NodeType::Distortion: case NodeType::Fuzz: case NodeType::Boost:
         case NodeType::Crusher: case NodeType::BassDrive:                        return Category::Drive;
         case NodeType::Cab:                                                      return Category::Cab;
-        case NodeType::Amp:                                                      return Category::Amp;
+        case NodeType::Amp: case NodeType::TubeAmp:                              return Category::Amp;
         case NodeType::AcousticBody: case NodeType::AcousticPre:                 return Category::Eq;
         case NodeType::VoiceStrip: case NodeType::DeEsser:                       return Category::Dynamics;
         case NodeType::PitchCorrect: case NodeType::Harmonizer:                  return Category::Pitch;
@@ -290,6 +292,7 @@ juce::String splitModeName (SplitMode m)
         case SplitMode::Parallel:  return "Parallel";
         case SplitMode::Crossover: return "Crossover";
         case SplitMode::Stereo:    return "Stereo L/R";
+        case SplitMode::Compare:   return "A/B Compare";
     }
     return {};
 }
@@ -825,6 +828,16 @@ std::unique_ptr<Split::Branch> Split::makeBranch() const
     return b;
 }
 
+void Split::startBlind()
+{
+    const int n = juce::jmin (8, (int) branches.size());
+    for (int i = 0; i < 8; ++i) blindOrder[(size_t) i] = i;
+    juce::Random r;
+    for (int i = n - 1; i > 0; --i) std::swap (blindOrder[(size_t) i], blindOrder[(size_t) r.nextInt (i + 1)]);
+    blind = true;
+    listen = blindOrder[0];
+}
+
 void Split::setMode (SplitMode m)
 {
     mode = (int) m;
@@ -851,6 +864,12 @@ void Split::setMode (SplitMode m)
             branches[(size_t) i]->level = 1.0f;
             branches[(size_t) i]->pan = i == 0 ? -1.0f : (i == 1 ? 1.0f : 0.0f);
         }
+    }
+    else if (m == SplitMode::Compare)
+    {
+        listen = 0;
+        blind = false;
+        for (auto& b : branches) { b->power = 0.0; b->matchDb = 0.0f; b->pan = 0.0f; }
     }
 }
 
@@ -889,6 +908,7 @@ juce::ValueTree Split::toState() const
     v.setProperty ("xoverLow", xoverLow.load(), nullptr);
     v.setProperty ("xoverHigh", xoverHigh.load(), nullptr);
     v.setProperty ("autoGainSum", autoGainSum.load(), nullptr);
+    if (! matchLevels.load()) v.setProperty ("matchLevels", false, nullptr);
     for (auto& b : branches)
     {
         juce::ValueTree bt ("Branch");
@@ -912,6 +932,8 @@ void Split::fromState (const juce::ValueTree& v)
     xoverLow = (float) v.getProperty ("xoverLow", 250.0f);
     xoverHigh = (float) v.getProperty ("xoverHigh", 2500.0f);
     autoGainSum = (bool) v.getProperty ("autoGainSum", v.getProperty ("autoGain", true));
+    matchLevels = (bool) v.getProperty ("matchLevels", true);
+    blind = false;
 }
 
 void Split::prepareImpl (double sr, int block)
@@ -947,6 +969,14 @@ void Split::processImpl (juce::AudioBuffer<float>& buffer, int n) noexcept
     const bool crossover = m == SplitMode::Crossover && nb >= 2;
     const float fLow = xoverLow.load();
     const float fHigh = juce::jmax (fLow * 1.5f, xoverHigh.load());
+
+    const bool compare = m == SplitMode::Compare;
+    const int heard = juce::jlimit (0, nb - 1, listen.load());
+    // Compare: is anything being played? (the paths' loudness is only learnt while it is)
+    float inPeak = 0.0f;
+    if (compare) inPeak = juce::jmax (input.getMagnitude (0, 0, n), input.getMagnitude (1, 0, n));
+    const bool playing = inPeak > 0.003f;
+    const double powerA = std::exp (-(double) n / (3.0 * getSampleRate()));
 
     float comp = 1.0f;
     if (m == SplitMode::Parallel && autoGainSum.load())
@@ -1036,8 +1066,32 @@ void Split::processImpl (juce::AudioBuffer<float>& buffer, int n) noexcept
             }
         }
 
+        // --- Compare: learn this path's loudness; only the path being listened to is heard, matched to A
+        float matchG = 1.0f;
+        if (compare)
+        {
+            if (playing)
+            {
+                double ms = 0;
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    auto* d = b.buffer.getReadPointer (ch);
+                    for (int i = 0; i < n; ++i) ms += (double) d[i] * d[i];
+                }
+                ms /= (double) (2 * n);
+                b.power = b.power <= 0.0 ? ms : ms + powerA * (b.power - ms);
+            }
+            const double ref = branches[0]->power;
+            if (matchLevels.load() && ref > 1.0e-12 && b.power > 1.0e-12)
+                b.matchDb = (float) juce::jlimit (-24.0, 24.0, 10.0 * std::log10 (ref / b.power));
+            else if (! matchLevels.load())
+                b.matchDb = 0.0f;
+            matchG = juce::Decibels::decibelsToGain (b.matchDb.load());
+        }
+
         // --- level / pan / phase / mute
-        const float g = b.mute.load() ? 0.0f : b.level.load() * comp * (b.phase.load() ? -1.0f : 1.0f);
+        const float g = compare ? (bi == heard ? matchG : 0.0f)
+                                : (b.mute.load() ? 0.0f : b.level.load() * comp * (b.phase.load() ? -1.0f : 1.0f));
         const float p = b.pan.load();
         b.gainL.setTargetValue (g * juce::jmin (1.0f, 1.0f - p));
         b.gainR.setTargetValue (g * juce::jmin (1.0f, 1.0f + p));

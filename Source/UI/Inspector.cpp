@@ -650,6 +650,40 @@ Inspector::Inspector (GraphHost& h) : host (h)
 
     addPathButton.onClick = [this] { if (auto* s = dynamic_cast<Split*> (node)) host.getEngine().addBranch (*s); };
     controls.addChildComponent (addPathButton);
+    blindButton.setTooltip ("A blind test: the paths become X, Y... in a hidden order. Listen, pick your favourite, then Reveal");
+    blindButton.onClick = [this]
+    {
+        auto* s = dynamic_cast<Split*> (node);
+        if (s == nullptr) return;
+        if (! s->blind.load())
+        {
+            revealText.clear();
+            s->startBlind();
+        }
+        else
+        {
+            // which letter was which path, and what's in it
+            juce::String t;
+            const int n = juce::jmin (8, (int) s->branches.size());
+            for (int k = 0; k < n; ++k)
+            {
+                const int p = s->blindOrder[(size_t) k];
+                juce::StringArray names;
+                for (auto& nd : s->branches[(size_t) p]->chain->nodes) if (! nd->bypassed.load()) names.add (nd->getName());
+                t << juce::String::charToString ((juce::juce_wchar) juce::String ("XYZWVUTS")[k]) << " was " << juce::String::charToString ((juce::juce_wchar) ('A' + p))
+                  << " (" << (names.isEmpty() ? juce::String ("empty") : names.joinIntoString (", ")) << ")";
+                if (s->listen.load() == p) t << " - you were on this one";
+                t << "\n";
+            }
+            revealText = t.trimEnd();
+            s->blind = false;
+        }
+        needsRebuild = true;
+    };
+    controls.addChildComponent (blindButton);
+    matchButton.setTooltip ("Hear every path at path A's loudness (learnt as you play), so the louder one doesn't win");
+    matchButton.onClick = [this] { if (auto* s = dynamic_cast<Split*> (node)) { s->matchLevels = matchButton.getToggleState(); host.getEngine().markDirty(); } };
+    controls.addChildComponent (matchButton);
 
     pluginHeader.setFont (font (11.0f, true));
     pluginHeader.setColour (juce::Label::textColourId, muted);
@@ -693,11 +727,12 @@ void Inspector::clearControls()
     pluginKnobs.clear();
     pluginParamIndex.clear();
     modeButtons.clear();
+    listenButtons.clear();
     strips.clear();
     groups.clear();
     for (auto* c : std::initializer_list<juce::Component*> { &openButton, &bypassButton, &autoGainButton, &prevFile, &nextFile,
                                                               &diceButton, &presetButton, &lockButton,
-                                                              &autoGainSum, &addPathButton, &pluginHeader, &pluginScope, &captureName, &editCaptures })
+                                                              &autoGainSum, &addPathButton, &blindButton, &matchButton, &pluginHeader, &pluginScope, &captureName, &editCaptures })
         c->setVisible (false);
 }
 
@@ -1594,7 +1629,7 @@ void Inspector::buildPluginParams (PluginBlock& pb)
 
 void Inspector::buildSplit (Split& s)
 {
-    for (int m = 0; m < 4; ++m)
+    for (int m = 0; m < 5; ++m)
     {
         auto* btn = modeButtons.add (new juce::TextButton (splitModeName ((SplitMode) m)));
         btn->onClick = [this, &s, m]
@@ -1627,6 +1662,25 @@ void Inspector::buildSplit (Split& s)
         addX ("High X-over", s.xoverHigh, 500.0f, 8000.0f, 2500.0f);
     }
 
+    if (s.getMode() == SplitMode::Compare)
+    {
+        // a button per path: press one to hear it (X, Y... in a blind test)
+        const int n = juce::jmin (8, (int) s.branches.size());
+        for (int k = 0; k < n; ++k)
+        {
+            auto* b = listenButtons.add (new juce::TextButton());
+            b->setClickingTogglesState (false);
+            b->setColour (juce::TextButton::buttonOnColourId, branchColour (k).withAlpha (0.55f));
+            b->onClick = [this, &s, k] { s.listen = s.pathOfLetter (k); };
+            controls.addAndMakeVisible (b);
+        }
+        blindButton.setVisible (n >= 2);
+        matchButton.setVisible (true);
+        matchButton.setToggleState (s.matchLevels.load(), juce::dontSendNotification);
+        addPathButton.setVisible ((int) s.branches.size() < kMaxBranches);
+        return;
+    }
+    revealText.clear();
     for (int i = 0; i < (int) s.branches.size(); ++i)
         controls.addAndMakeVisible (strips.add (new Strip (*this, s, i)));
     addPathButton.setVisible ((int) s.branches.size() < kMaxBranches);
@@ -1710,6 +1764,28 @@ void Inspector::timerCallback()
             case SplitMode::Parallel:  inf << "\nEvery path gets the full signal."; break;
             case SplitMode::Crossover: inf << "\nA = lows, B = mids, C = highs."; break;
             case SplitMode::Stereo:    inf << "\nPan paths for a wide rig."; break;
+            case SplitMode::Compare:
+            {
+                const bool bl = s->blind.load();
+                const int heard = s->listen.load();
+                int letter = heard;
+                for (int k = 0; k < 8; ++k) if (s->pathOfLetter (k) == heard) letter = k;
+                auto name = [bl] (int k) { return juce::String::charToString (bl ? juce::String ("XYZWVUTS")[k] : (juce::juce_wchar) ('A' + k)); };
+                inf << "\nHearing " << name (letter) << (bl ? " (blind)" : "");
+                if (! bl && s->matchLevels.load() && heard > 0)
+                    inf << ", " << (s->branches[(size_t) juce::jmin (heard, (int) s->branches.size() - 1)]->matchDb.load() >= 0 ? "+" : "")
+                        << juce::String (s->branches[(size_t) juce::jmin (heard, (int) s->branches.size() - 1)]->matchDb.load(), 1) << " dB to match A";
+                for (int k = 0; k < listenButtons.size(); ++k)
+                {
+                    auto* b = listenButtons[k];
+                    if (b->getButtonText() != name (k)) b->setButtonText (name (k));
+                    b->setToggleState (k == letter, juce::dontSendNotification);
+                }
+                const auto bt = bl ? juce::String ("Reveal") : juce::String ("Blind test");
+                if (blindButton.getButtonText() != bt) blindButton.setButtonText (bt);
+                if (revealText.isNotEmpty()) inf << "\n" << revealText;
+                break;
+            }
         }
         for (auto* st : strips) st->refresh();
     }
@@ -1881,6 +1957,14 @@ void Inspector::layoutControls()
         for (auto* b : modeButtons) { b->setBounds (bx, 0, 104, 30); bx += 110; }
         autoGainSum.setBounds (bx + 6, 0, 160, 30);
         int y = 40;
+        if (! listenButtons.isEmpty())
+        {
+            for (auto* b : listenButtons) { b->setBounds (x, y + 6, 64, 56); x += 70; }
+            x += 10;
+            blindButton.setBounds (x, y + 6, 110, 26);
+            matchButton.setBounds (x, y + 36, 130, 26);
+            x += 140;
+        }
         for (auto* k : knobs) { k->setBounds (x, y, kw, juce::jmin (h - y, 118)); x += kw + 4; }
         for (auto* s : strips) { s->setBounds (x, y, 112, h - y); x += 120; }
         if (addPathButton.isVisible()) { addPathButton.setBounds (x, y + (h - y) / 2 - 16, 100, 32); x += 108; }

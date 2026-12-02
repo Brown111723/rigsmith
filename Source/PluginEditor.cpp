@@ -1426,8 +1426,8 @@ void RigsmithEditor::showNodeMenu (Node& node, juce::Component* anchor)
     {
         m.addItem (20, "Add path", (int) split->branches.size() < kMaxBranches);
         juce::PopupMenu modes;
-        for (int i = 0; i < 4; ++i)
-            modes.addItem (21 + i, splitModeName ((SplitMode) i), true, (int) split->getMode() == i);
+        for (int i = 0; i < 5; ++i)
+            modes.addItem (i < 4 ? 21 + i : 27, splitModeName ((SplitMode) i), true, (int) split->getMode() == i);
         m.addSubMenu ("Mode", modes);
         m.addItem (26, "MIDI learn: A/B blend (expression pedal)", split->branches.size() >= 2);
         m.addItem (25, "Remove split, keep path A");
@@ -1488,6 +1488,7 @@ void RigsmithEditor::showNodeMenu (Node& node, juce::Component* anchor)
             case 21: case 22: case 23: case 24:
                 if (s) { s->setMode ((SplitMode) (r - 21)); engine.storeScene(); engine.markDirty(); inspector.setNode (s); }
                 break;
+            case 27: if (s) { s->setMode (SplitMode::Compare); engine.storeScene(); engine.markDirty(); inspector.setNode (s); } break;
             case 25: if (s) engine.unwrapSplit (*s); break;
             case 26: { MidiMapping mm; mm.target = MidiMapping::Target::Blend; mm.nodeId = id; engine.startLearn (mm); break; }
             default: break;

@@ -200,6 +200,7 @@ public:
     juce::Colour colour;
     std::function<int()> selected;          // -1: none lit
     std::function<void (int)> pick;
+    bool fill = false;    // a row of tabs: share the whole width
     int preferredWidth() const
     {
         int w = 0;
@@ -208,6 +209,11 @@ public:
     }
     juce::Rectangle<float> pill (int k) const
     {
+        if (fill && names.size() > 0)
+        {
+            const float w = ((float) getWidth() - 4.0f) / (float) names.size();
+            return { 2.0f + w * (float) k, 0.0f, w, (float) getHeight() };
+        }
         const float total = (float) preferredWidth(), scale = juce::jmin (1.0f, (float) getWidth() / total);
         float x = 2.0f * scale;
         for (int i = 0; i < k; ++i) x += ((float) juce::GlyphArrangement::getStringWidthInt (font (9.5f, true), names[i].toUpperCase()) + 16.0f) * scale;
@@ -512,6 +518,7 @@ void EffectPanel::build()
     pad.reset();
     switches.clear();
     switchLabels.clear();
+    pageTabs.reset();
 
     modelParam = block.getModelParam() >= 0 ? block.getModelParam() : block.indexOf ("model");
     if (modelParam >= 0 && ! block.getSpecs()[(size_t) modelParam].isChoice()) modelParam = -1;
@@ -538,6 +545,24 @@ void EffectPanel::build()
         if (i == modelParam || ! juce::isPositiveAndBelow (i, block.numParams())) continue;
         const auto& s = block.getSpecs()[(size_t) i];
         if (s.id == "capture") continue;
+        if (s.id == "page" && s.isChoice())
+        {
+            // pages (an amp's Basic / Preamp / Power...): a row of tabs over the deck
+            auto tabs = std::make_unique<Pills>();
+            tabs->names = block.getChoiceNames (i);
+            tabs->colour = colour;
+            tabs->fill = true;
+            tabs->selected = [this, i] { return block.getChoice (i); };
+            tabs->pick = [this, i] (int k)
+            {
+                block.set (i, (float) k);
+                juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<EffectPanel> (this)] { if (safe != nullptr) safe->build(); });
+            };
+            tabs->setTooltip ("Pages: the amp's parts, a page at a time");
+            addAndMakeVisible (*tabs);
+            pageTabs = std::move (tabs);
+            continue;
+        }
         if (s.id.equalsIgnoreCase ("mix") && ! s.isChoice() && ! s.toggle) { mixParam = i; continue; }
         if (s.toggle) toggle.push_back (i);
         else if (s.isChoice()) choice.push_back (i);
@@ -564,7 +589,10 @@ void EffectPanel::build()
     };
 
     // Mix: the big knob in the middle, the block's own or the panel's dry / wet (not on a meter: it doesn't change the sound)
-    const bool meterOnly = block.getType() == NodeType::Analyzer || block.getType() == NodeType::Tuner;
+    // (a block with pages has Mix on its first page only)
+    const int pageParam = block.indexOf ("page");
+    const bool meterOnly = block.getType() == NodeType::Analyzer || block.getType() == NodeType::Tuner
+                        || (pageTabs != nullptr && pageParam >= 0 && block.getChoice (pageParam) != 0);
     if (mixParam >= 0) { auto* f = paramFader (mixParam); f->name = "Mix"; f->big = true; f->getProperties().set ("role", "mix"); }
     else if (! meterOnly)
     {
@@ -801,10 +829,12 @@ void EffectPanel::layoutBody (juce::Rectangle<int> r)
     }
     const int rows = overflow.empty() ? 1 : 2;
     const int tgH = (int) tg.size() * 24 + 14;
-    const int deckH = rows * rowH + (rows - 1) * 8 + juce::jmax (0, tgH - rowH);
+    const int tabsH = pageTabs != nullptr ? 34 : 0;
+    const int deckH = rows * rowH + (rows - 1) * 8 + juce::jmax (0, tgH - rowH) + tabsH;
     deckR = r.removeFromBottom (juce::jmin (r.getHeight(), deckH));
-    if (display != nullptr) display->setBounds (compact ? juce::Rectangle<int>() : r.withTrimmedBottom (14));
+    if (display != nullptr) display->setBounds (compact ? juce::Rectangle<int>() : r.withTrimmedBottom (10));
     if (display == nullptr || compact) deckR = deckR.withY (rightArea.getY()).withHeight (deckR.getHeight());
+    if (pageTabs != nullptr) pageTabs->setBounds (deckR.removeFromTop (tabsH).withTrimmedBottom (8).reduced (4, 0));
 
     toggleBox = {};
     auto place = [&] (const std::vector<Item>& items, juce::Rectangle<int> zone)

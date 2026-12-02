@@ -142,6 +142,8 @@ int runCalibrate (const juce::File& models);
 int auditKnobs (bool verbose);
 int runCalibrateAmps();
 int runAmpReport();
+int runTubeReport();
+int runTubeDebug (int, float, float);
 
 int main (int argc, char** argv)
 {
@@ -174,6 +176,8 @@ int main (int argc, char** argv)
         if (juce::String (argv[a]) == "--knobs") return auditKnobs (true);
         if (juce::String (argv[a]) == "--calibrate-amps") return runCalibrateAmps();
         if (juce::String (argv[a]) == "--amps") return runAmpReport();
+        if (juce::String (argv[a]) == "--tubes") return runTubeReport();
+        if (juce::String (argv[a]) == "--tubedebug") return runTubeDebug (juce::String (argv[a + 1]).getIntValue(), (float) juce::String (argv[a + 2]).getDoubleValue(), (float) juce::String (argv[a + 3]).getDoubleValue());
         if (juce::String (argv[a]) == "--calibrate") return runCalibrate (models);
     }
 
@@ -213,7 +217,7 @@ int main (int argc, char** argv)
         e.insert (std::move (nam2), *split->branches[1]->chain, 0);
         e.insert (e.createNode (NodeType::Comp), *split->branches[2]->chain, 0);
 
-        for (int m = 0; m < 4; ++m)
+        for (int m = 0; m < 5; ++m)
         {
             split->setMode ((SplitMode) m);
             peak = runNoise (e, 60, 256, &finite);
@@ -381,6 +385,130 @@ int main (int argc, char** argv)
         CHECK (! g.getSpecs()[0].hasCentre, "gate threshold knob is linear across -90..0 dB");
         NamBlock nb;
         CHECK (nb.formatValue (0, 3.14159f) == "+3.1 dB", "dB values round to one decimal");
+    }
+
+    // A/B Compare: one path heard at a time, matched to A's loudness; a blind test shuffles them
+    {
+        Engine e;
+        e.prepare (48000.0, 256);
+        e.limiterOn = false;
+        auto& root = e.getRoot();
+        while (! root.nodes.empty()) e.remove (root.nodes[0]->id);
+        auto* g = e.insert (e.createNode (NodeType::Gain), root, 0);
+        auto* split = e.wrapInSplit (g->id, 2);
+        CHECK (split != nullptr, "compare: split made");
+        if (split != nullptr)
+        {
+            dynamic_cast<GainBlock*> (e.insert (e.createNode (NodeType::Gain), *split->branches[1]->chain, 0))->set (0, 9.0f);
+            split->setMode (SplitMode::Compare);
+            bool finite;
+            split->listen = 0;
+            runNoise (e, 600, 256, &finite);
+            const float a = runNoise (e, 100, 256, &finite);
+            split->listen = 1;
+            runNoise (e, 20, 256, &finite);
+            const float b = runNoise (e, 100, 256, &finite);
+            std::printf ("      compare: A peak %.3f, B peak %.3f, B trimmed %.1f dB\n", a, b, split->branches[1]->matchDb.load());
+            CHECK (std::abs (split->branches[1]->matchDb.load() + 9.0f) < 1.0f, "compare: learns the +9 dB path's trim");
+            CHECK (std::abs (gainToDb (b) - gainToDb (a)) < 2.5f, "compare: both paths heard at the same loudness");
+            split->matchLevels = false;
+            runNoise (e, 20, 256, &finite);
+            const float b2 = runNoise (e, 100, 256, &finite);
+            CHECK (gainToDb (b2) - gainToDb (a) > 6.0f, "compare: matching off plays the path as it is");
+            split->startBlind();
+            CHECK (split->blind.load() && split->listen.load() == split->pathOfLetter (0)
+                   && split->pathOfLetter (0) != split->pathOfLetter (1), "compare: a blind test hides the paths behind letters");
+            const auto state = split->toState();
+            Split s2; s2.fromState (state);
+            CHECK (s2.getMode() == SplitMode::Compare && ! s2.blind.load() && ! s2.matchLevels.load(), "compare: mode and matching are saved, never a blind test");
+        }
+    }
+
+    // the Tube Amp: real circuit behaviour, measured
+    {
+        const double sr = 48000.0;
+        auto sine = [sr] (TubeAmpBlock& a, float amp, float hz, int seconds)
+        {
+            a.prepare (sr, 128);
+            juce::AudioBuffer<float> buf (2, 128);
+            std::vector<float> out;
+            for (int k = 0; k < (int) (sr * seconds) / 128; ++k)
+            {
+                for (int i = 0; i < 128; ++i)
+                {
+                    const float v = amp * std::sin (juce::MathConstants<float>::twoPi * hz * (float) (k * 128 + i) / (float) sr);
+                    buf.setSample (0, i, v); buf.setSample (1, i, v);
+                }
+                a.process (buf, 128);
+                for (int i = 0; i < 128; ++i) out.push_back (buf.getSample (0, i));
+            }
+            return out;
+        };
+        auto bandDb = [sr] (const std::vector<float>& x, float hz)
+        {
+            double re = 0, im = 0;
+            const size_t start = x.size() / 2;
+            for (size_t i = start; i < x.size(); ++i)
+            {
+                const double ph = juce::MathConstants<double>::twoPi * hz * (double) i / sr;
+                re += x[i] * std::cos (ph); im += x[i] * std::sin (ph);
+            }
+            return 20.0 * std::log10 (std::sqrt (re * re + im * im) / (double) (x.size() - start) + 1.0e-12);
+        };
+        int plexi = 0;
+        for (int m = 0; m < (int) TubeAmpBlock::models().size(); ++m) if (TubeAmpBlock::models()[(size_t) m].name.contains ("Plexi")) plexi = m;
+        auto make = [plexi] { auto a = std::make_unique<TubeAmpBlock>(); a->set (TubeAmpBlock::pModel, (float) plexi); a->onChoiceChanged (TubeAmpBlock::pModel); return a; };
+
+        {   // the supply sags under a loud note and recovers
+            auto a = make();
+            a->set (TubeAmpBlock::pMaster, 9.0f);
+            a->prepare (sr, 128);
+            const float idle = a->supplyVolts();
+            sine (*a, 0.5f, 110.0f, 1);
+            // (sine() prepares again: run the loud part without it)
+            juce::AudioBuffer<float> buf (2, 128);
+            for (int k = 0; k < 200; ++k)
+            {
+                for (int i = 0; i < 128; ++i) { const float v = 0.5f * std::sin ((float) (k * 128 + i) * 0.0144f); buf.setSample (0, i, v); buf.setSample (1, i, v); }
+                a->process (buf, 128);
+            }
+            const float loaded = a->supplyVolts();
+            std::printf ("      tube amp B+: idle %.0f V, flat out %.0f V\n", idle, loaded);
+            CHECK (idle > 380.0f && idle < 500.0f && idle - loaded > 8.0f, "tube amp: the supply sags under load");
+        }
+        {   // presence lifts the top, depth the bottom (they take feedback away there)
+            auto a = make(); a->set (TubeAmpBlock::pGain, 2.0f); a->set (TubeAmpBlock::pMaster, 3.0f);
+            a->set (TubeAmpBlock::pPresence, 0.0f); const double p0 = bandDb (sine (*a, 0.05f, 5000.0f, 1), 5000.0f);
+            a->set (TubeAmpBlock::pPresence, 10.0f); const double p1 = bandDb (sine (*a, 0.05f, 5000.0f, 1), 5000.0f);
+            a->set (TubeAmpBlock::pPresence, 5.0f);
+            a->set (TubeAmpBlock::pDepth, 0.0f); const double d0 = bandDb (sine (*a, 0.05f, 70.0f, 1), 70.0f);
+            a->set (TubeAmpBlock::pDepth, 10.0f); const double d1 = bandDb (sine (*a, 0.05f, 70.0f, 1), 70.0f);
+            std::printf ("      tube amp presence +%.1f dB at 5 kHz, depth +%.1f dB at 70 Hz\n", p1 - p0, d1 - d0);
+            CHECK (p1 - p0 > 2.0 && d1 - d0 > 2.0, "tube amp: presence and depth work through the feedback");
+        }
+        {   // turned up, a push-pull amp's distortion grows and stays mostly odd
+            auto a = make(); a->set (TubeAmpBlock::pGain, 1.0f); a->set (TubeAmpBlock::pMaster, 2.0f);
+            const auto clean = sine (*a, 0.05f, 220.0f, 1);
+            a->set (TubeAmpBlock::pGain, 10.0f); a->set (TubeAmpBlock::pMaster, 10.0f);
+            const auto hot = sine (*a, 0.3f, 220.0f, 1);
+            const double c3 = bandDb (clean, 660.0f) - bandDb (clean, 220.0f), h3 = bandDb (hot, 660.0f) - bandDb (hot, 220.0f);
+            std::printf ("      tube amp 3rd harmonic: %.1f dB clean, %.1f dB cranked\n", c3, h3);
+            CHECK (h3 - c3 > 15.0, "tube amp: cranking it distorts");
+        }
+        {   // every amp, every page's settings at extremes: finite, no runaway
+            bool ok = true;
+            for (int m = 0; m < (int) TubeAmpBlock::models().size() && ok; ++m)
+                for (float v : { 0.0f, 1.0f })
+                {
+                    TubeAmpBlock a; a.set (TubeAmpBlock::pModel, (float) m); a.onChoiceChanged (TubeAmpBlock::pModel);
+                    for (int p = TubeAmpBlock::pGain; p < TubeAmpBlock::numTubeParams; ++p)
+                        if (p != TubeAmpBlock::pLevel) a.set (p, a.getSpecs()[(size_t) p].fromProportion (v));
+                    const auto y = sine (a, 0.8f, 82.0f, 1);
+                    for (auto s : y) if (! std::isfinite (s) || std::abs (s) > 8.0f) { ok = false; break; }
+                    if (! ok) std::printf ("      %s at %s blew up\n", TubeAmpBlock::models()[(size_t) m].name.toRawUTF8(), v > 0.5f ? "max" : "min");
+                }
+            CHECK (ok, "tube amp: every amp at every extreme stays finite");
+        }
     }
 
     // gain compensation: learns a fixed level match, holds it, re-learns after edits

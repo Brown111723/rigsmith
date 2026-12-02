@@ -81,6 +81,7 @@ private:
     juce::OwnedArray<Fader> faders;
     std::unique_ptr<XYPad> pad;
     juce::OwnedArray<juce::Component> switches;   // choice buttons, combos and toggles
+    std::unique_ptr<juce::Component> pageTabs;    // a block with pages: its tabs
     juce::OwnedArray<juce::Label> switchLabels;
     juce::String built;
     bool syncing = false;

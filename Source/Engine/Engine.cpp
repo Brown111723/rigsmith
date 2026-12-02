@@ -1234,6 +1234,7 @@ std::unique_ptr<Node> Engine::createNode (NodeType type) const
         case NodeType::Harmonizer:   return std::make_unique<HarmonizerBlock>();
         case NodeType::Tuner:     return std::make_unique<TunerBlock>();
         case NodeType::Analyzer:  return std::make_unique<AnalyzerBlock>();
+        case NodeType::TubeAmp:   return std::make_unique<TubeAmpBlock>();
         case NodeType::Synth:     return std::make_unique<SynthBlock>();
         case NodeType::Sampler:   return std::make_unique<SamplerBlock>();
         case NodeType::Plugin: break;

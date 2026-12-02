@@ -432,6 +432,92 @@ int runAmpReport()
     return 0;
 }
 
+int runTubeDebug (int m, float gain, float amp)
+{
+    const double sr = 48000.0;
+    TubeAmpBlock a;
+    a.set (TubeAmpBlock::pModel, (float) m); a.onChoiceChanged (TubeAmpBlock::pModel);
+    a.set (TubeAmpBlock::pGain, gain);
+    a.prepare (sr, 128);
+    std::printf ("after prepare: %s\n", a.debugState().toRawUTF8());
+    juce::AudioBuffer<float> buf (2, 128);
+    for (int blk = 0; blk < 400; ++blk)
+    {
+        for (int i = 0; i < 128; ++i)
+        {
+            const float v = amp * std::sin (juce::MathConstants<float>::twoPi * 220.0f * (float) (blk * 128 + i) / (float) sr);
+            buf.setSample (0, i, v); buf.setSample (1, i, v);
+        }
+        a.process (buf, 128);
+        if (blk % 50 == 0 || blk < 3)
+            std::printf ("blk %d out pk %.3f s0 %.4f s1 %.4f s2 %.4f: %s\n", blk, buf.getMagnitude (0, 0, 128), buf.getSample (0, 0), buf.getSample (0, 1), buf.getSample (0, 2), a.debugState().toRawUTF8());
+    }
+    return 0;
+}
+
+/** The Tube Amp, model by model: distortion and its harmonics at three gains, level, the supply's
+    sag under a strum, the first stage's idle, and its cost. */
+int runTubeReport()
+{
+    const double sr = 48000.0;
+    const auto sig = makeStrum (sr, 6.0);
+    const auto in = levelOf (sig, sr);
+    const auto& ms = TubeAmpBlock::models();
+    std::printf ("%-18s %6s %6s %6s %6s %6s %6s %7s %6s %6s %6s %6s\n", "amp", "thd%", "h2dB", "h3dB", "thd g2", "thd g8", "h2 g8", "level", "B+idle", "B+sag", "ip0mA", "cpu%");
+    struct Harm { double thd, h2, h3; };
+    auto harm = [&] (TubeAmpBlock& a, float gain, float amp)
+    {
+        const float keep = a.get (TubeAmpBlock::pGain);
+        a.set (TubeAmpBlock::pGain, gain);
+        const int len = (int) sr;
+        std::vector<float> s ((size_t) len);
+        for (int i = 0; i < len; ++i) s[(size_t) i] = amp * std::sin (juce::MathConstants<float>::twoPi * 220.0f * (float) i / (float) sr);
+        a.prepare (sr, 128);
+        juce::AudioBuffer<float> buf (2, 128);
+        std::vector<float> out;
+        for (int off = 0; off + 128 <= len; off += 128)
+        {
+            for (int ch = 0; ch < 2; ++ch) buf.copyFrom (ch, 0, s.data() + off, 128);
+            a.process (buf, 128);
+            for (int i = 0; i < 128; ++i) out.push_back (buf.getSample (0, i));
+        }
+        a.set (TubeAmpBlock::pGain, keep);
+        const int start = len - 24000;
+        double h[11] {};
+        for (int k = 1; k <= 10; ++k)
+        {
+            double re = 0, im = 0;
+            for (int i = start; i < len; ++i)
+            {
+                const double ph = juce::MathConstants<double>::twoPi * 220.0 * k * i / sr;
+                re += out[(size_t) i] * std::cos (ph); im += out[(size_t) i] * std::sin (ph);
+            }
+            h[k] = std::sqrt (re * re + im * im);
+        }
+        double hs = 0; for (int k = 2; k <= 10; ++k) hs += h[k] * h[k];
+        const double f = juce::jmax (1.0e-12, h[1]);
+        return Harm { 100.0 * std::sqrt (hs) / f, toDb (h[2] / f), toDb (h[3] / f) };
+    };
+    for (int m = 0; m < (int) ms.size(); ++m)
+    {
+        TubeAmpBlock a;
+        a.set (TubeAmpBlock::pModel, (float) m); a.onChoiceChanged (TubeAmpBlock::pModel);
+        const auto h = harm (a, a.get (TubeAmpBlock::pGain), 0.2f), h2 = harm (a, 2.0f, 0.2f), h8 = harm (a, 8.0f, 0.2f);
+        a.prepare (sr, 128);
+        const double idleB = a.supplyVolts(), ip0 = a.firstStageIdleMa();
+        const auto lv = through (a, sig, sr);
+        // the supply at the end of a hard strum, gain and master up
+        a.set (TubeAmpBlock::pMaster, 9.0f); a.set (TubeAmpBlock::pGain, 8.0f);
+        through (a, sig, sr);
+        const double sagB = a.supplyVolts();
+        a.onChoiceChanged (TubeAmpBlock::pModel);
+        const double cpu = costOf (a, sig, sr);
+        std::printf ("%-18s %6.1f %6.1f %6.1f %6.1f %6.1f %6.1f %+7.1f %6.0f %6.0f %6.2f %6.2f%s\n", ms[(size_t) m].name.toRawUTF8(), h.thd, h.h2, h.h3, h2.thd, h8.thd, h8.h2,
+                     lv.rmsDb - in.rmsDb, idleB, sagB, ip0, cpu, lv.finite ? "" : "  NOT FINITE");
+    }
+    return 0;
+}
+
 /** For the test suite: every block at its default and every model at its stock settings comes out
     finite, without a DC offset and at its target level against a played guitar (or bass). Returns
     how many don't. */
@@ -499,6 +585,13 @@ int checkLevels()
                     a.set (AmpBlock::pModel, (float) m); a.onChoiceChanged (AmpBlock::pModel); a.set (AmpBlock::pVoice, (float) v);
                     check (t, AmpBlock::models()[(size_t) m].name + " / " + a.formatValue (AmpBlock::pVoice), a);
                 }
+        if (t == NodeType::TubeAmp)
+            for (int m = 1; m < (int) TubeAmpBlock::models().size(); ++m)
+            {
+                TubeAmpBlock a;
+                a.set (TubeAmpBlock::pModel, (float) m); a.onChoiceChanged (TubeAmpBlock::pModel);
+                check (t, TubeAmpBlock::models()[(size_t) m].name, a);
+            }
         const auto& fm = fxModelsFor (t);
         for (int m = 1; m < (int) fm.size(); ++m)
         {
@@ -609,7 +702,23 @@ int auditKnobs (bool verbose)
             if (s.panel.empty()) for (int k = 0; k < b.numParams(); ++k) s.panel.push_back (k);
             setups.push_back (std::move (s));
         };
-        for (int m = 0; m < juce::jmax (1, numModels); ++m)
+        if (t == NodeType::TubeAmp)
+        {
+            // the Tube Amp: every page of its first amp, and the front panel of a crunch and a high-gain one
+            for (int pg = 0; pg < TubeAmpBlock::numPages; ++pg)
+            {
+                TubeAmpBlock b; b.set (TubeAmpBlock::pPage, (float) pg);
+                snapshot (b, TubeAmpBlock::models()[0].name + ", " + TubeAmpBlock::pageNames()[pg]);
+            }
+            for (auto* name : { "Plexi", "Rect" })
+                for (int m = 0; m < (int) TubeAmpBlock::models().size(); ++m)
+                    if (TubeAmpBlock::models()[(size_t) m].name.contains (name))
+                    {
+                        TubeAmpBlock b; b.set (TubeAmpBlock::pModel, (float) m); b.onChoiceChanged (TubeAmpBlock::pModel);
+                        snapshot (b, TubeAmpBlock::models()[(size_t) m].name);
+                    }
+        }
+        for (int m = 0; m < (t == NodeType::TubeAmp ? 0 : juce::jmax (1, numModels)); ++m)
         {
             auto n = e.createNode (t); auto& b = dynamic_cast<Block&> (*n);
             if (modelParam >= 0 && numModels > 0) { b.set (modelParam, (float) m); b.onChoiceChanged (modelParam); }
@@ -635,6 +744,7 @@ int auditKnobs (bool verbose)
             for (int k : s.panel)
             {
                 if (k == modelParam) continue;
+                if (t == NodeType::TubeAmp && (k == TubeAmpBlock::pModel || k == TubeAmpBlock::pPage)) continue;
                 // what can't be heard from one block alone: a key from elsewhere, an auto-off that waits for the pedal to stop
                 const auto id = probe->getSpecs()[(size_t) k].id;
                 if ((t == NodeType::Gate && (id == "key" || id == "view" || id == "listen")) || (t == NodeType::Wah && id == "auto")) continue;
@@ -660,8 +770,9 @@ int auditKnobs (bool verbose)
                 const bool vocal = t == NodeType::PitchCorrect || t == NodeType::Harmonizer || t == NodeType::DeEsser || t == NodeType::VoiceStrip;
                 const auto& s1 = vocal ? voiceSig : sig;
                 const auto& s2 = vocal ? loudVoice : loud;
-                const double d = juce::jmax (differenceDb (render (e, t, lo, s1, sr), render (e, t, hi, s1, sr)),
-                                             differenceDb (render (e, t, lo, s2, sr), render (e, t, hi, s2, sr)));
+                const double d = t == NodeType::TubeAmp ? differenceDb (render (e, t, lo, s1, sr), render (e, t, hi, s1, sr))
+                                                        : juce::jmax (differenceDb (render (e, t, lo, s1, sr), render (e, t, hi, s1, sr)),
+                                                                      differenceDb (render (e, t, lo, s2, sr), render (e, t, hi, s2, sr)));
                 ++checked;
                 // (a gate's release only touches the quiet ends of notes, so anything audible counts)
                 const bool isDead = d < -90.0;
