@@ -99,7 +99,8 @@ const char* idOf (int p)
         "rect", "sag", "bplus", "recovery", "hum",
         "spkres", "spkresamt", "spkhf", "xdrive", "xlow", "xhigh",
         "eqlow", "eqlomid", "eqhimid", "eqhigh",
-        "comp", "gate" };
+        "comp", "gate",
+        "preamp", "poweramp", "section" };
     static_assert (sizeof (ids) / sizeof (ids[0]) == TubeAmpBlock::numTubeParams);
     return ids[p];
 }
@@ -281,7 +282,7 @@ const std::vector<TubeAmpModel>& TubeAmpBlock::models()
             c.powerTube = L6; c.rect = SS; c.piGain = 27; c.piSwing = 60; c.tubes = 4; c.raa = 1900; c.biasPct = 55;
             c.nfb = 0.05; c.presHz = 3000; c.depthHz = 90; c.bNoLoad = 490; c.c1 = 100e-6; c.trimDb = 0.1; c.watts = 120;
             c.spkRes = 85; c.spkResOhm = 40; c.otLow = 28; c.otHigh = 14000;
-            add ("High gain", "Lead 5", "5150", c, { { "gain", 6.0f }, { "bass", 5.0f }, { "mid", 5.0f }, { "treble", 6.0f }, { "presence", 6.0f }, { "depth", 5.0f }, { "master", 5.0f } });
+            add ("High gain", "Lead 5", "5150III", c, { { "gain", 6.0f }, { "bass", 5.0f }, { "mid", 5.0f }, { "treble", 6.0f }, { "presence", 6.0f }, { "depth", 5.0f }, { "master", 5.0f } });
         }
         { // Mesa Dual Rectifier (modern): five stages, follower, stack; 5U4 tube rectifier ("spongy")
             TubeCircuit c;
@@ -292,6 +293,58 @@ const std::vector<TubeAmpModel>& TubeAmpBlock::models()
             c.nfb = 0.04; c.presHz = 3500; c.depthHz = 80; c.bNoLoad = 500; c.c1 = 60e-6; c.trimDb = 1.5; c.watts = 100;
             c.spkRes = 85; c.spkResOhm = 45; c.otLow = 25; c.otHigh = 13000;
             add ("High gain", "Rect", "Dual Rectifier", c, { { "gain", 6.0f }, { "bass", 6.0f }, { "mid", 3.5f }, { "treble", 6.0f }, { "presence", 6.0f }, { "depth", 5.5f }, { "master", 5.0f } });
+        }
+        { // Fender silverface Bassman 50: first stage into the stack (mid fixed), the volume, a second stage, 12AT7 PI, 2x6L6
+            TubeCircuit c;
+            c.pre = { tri (100e3, 1.5e3, 25e-6, 0.72, 0, 34e3), toneStack(), pot (120), tri (100e3, 1.5e3, 22e-6, 0.78), divider (0.5) };
+            c.stack = stackParts (250e3, 1e6, 10e3, 100e3, 250, 100, 47); c.fixedMid = 0.6;
+            c.powerTube = L6; c.rect = SS; c.piGain = 16; c.piSwing = 70; c.tubes = 2; c.raa = 4000; c.biasPct = 65;
+            c.nfb = 0.06; c.presHz = 3000; c.bNoLoad = 460; c.c1 = 70e-6; c.trimDb = 6.0; c.watts = 50;
+            c.spkRes = 80; c.spkResOhm = 30; c.otLow = 30; c.otHigh = 15000;
+            add ("Clean", "Bassman 50", "Bassman 50 silverface", c, { { "gain", 5.0f }, { "bass", 3.8f }, { "treble", 8.1f }, { "presence", 4.0f }, { "depth", 4.0f }, { "master", 7.0f } });
+        }
+        { // Orange (Dual / Tiny) Terror: three stages, the one-knob tone (a stack with its mid fixed), 4xEL84
+            TubeCircuit c;
+            c.pre = { tri (100e3, 1.5e3, 22e-6, 0.7, 0, 34e3), pot (0), tri (100e3, 1.5e3, 0.68e-6, 0.74, 9000), tri (100e3, 820, 22e-6, 0.78, 8000), toneStack() };
+            c.stack = stackParts (250e3, 250e3, 25e3, 56e3, 470, 22, 22); c.fixedMid = 0.5;
+            c.powerTube = EL84; c.rect = SS; c.piGain = 27; c.piSwing = 45; c.tubes = 4; c.raa = 4000; c.biasPct = 70;
+            c.nfb = 0.02; c.presHz = 3000; c.bNoLoad = 340; c.c1 = 50e-6; c.trimDb = 0.0; c.watts = 30;
+            c.spkRes = 80; c.spkResOhm = 40; c.otLow = 40; c.otHigh = 13000;
+            add ("Crunch", "Terror", "Dual Terror", c, { { "gain", 6.0f }, { "bass", 5.0f }, { "treble", 7.0f }, { "presence", 5.0f }, { "depth", 4.0f }, { "master", 8.0f } });
+        }
+        { // the JCM800 with 6550s
+            auto c = m[5].c;
+            c.powerTube = KT88; c.biasPct = 60; c.watts = 100; c.nfb = 0.045;
+            add ("Lead", "Brit 800 6550", "JCM800 6550 (Zakk Wylde)", c, { { "gain", 7.0f }, { "bass", 9.0f }, { "mid", 4.0f }, { "treble", 5.0f }, { "presence", 7.0f }, { "depth", 5.0f }, { "master", 5.9f } });
+        }
+        { // ENGL Blackmore: four stages, the stack late, 4x6L6
+            TubeCircuit c;
+            c.pre = { tri (100e3, 1.5e3, 1e-6, 0.64, 0, 34e3), pot (220), tri (100e3, 1.8e3, 0.47e-6, 0.68, 9000), tri (100e3, 22e3, 0, 0.71, 7000, 45e3, 22e-9, 470e3),
+                      tri (100e3, 1.5e3, 1e-6, 0.75, 6000), follower (100e3, 0.8), toneStack() };
+            c.stack = stackParts (250e3, 1e6, 25e3, 47e3, 470, 22, 22);
+            c.powerTube = L6; c.rect = SS; c.piGain = 27; c.piSwing = 60; c.tubes = 4; c.raa = 2000; c.biasPct = 60;
+            c.nfb = 0.05; c.presHz = 3500; c.bNoLoad = 480; c.c1 = 70e-6; c.trimDb = 0.0; c.watts = 100;
+            c.spkRes = 85; c.spkResOhm = 40; c.otLow = 28; c.otHigh = 14000;
+            add ("High gain", "Blackmore", "ENGL E650 Blackmore", c, { { "gain", 6.0f }, { "bass", 6.5f }, { "mid", 5.0f }, { "treble", 3.6f }, { "presence", 4.0f }, { "depth", 5.0f }, { "master", 6.0f } });
+        }
+        { // Peavey 5150 II, lead channel
+            auto c = m[8].c;
+            add ("High gain", "5150 II", "5150II / 6505", c, { { "gain", 6.0f }, { "bass", 5.1f }, { "mid", 4.6f }, { "treble", 6.9f }, { "presence", 9.0f }, { "depth", 7.1f }, { "master", 4.7f } });
+        }
+        // preamps on their own (captured from the FX send): heard through the power section of a full amp
+        auto addPre = [&m, &add] (const char* section, const char* name, const char* aka, TubeCircuit c, std::vector<std::pair<juce::String, float>> stock)
+        {
+            add (section, name, aka, std::move (c), std::move (stock));
+            m.back().preampOnly = true;
+            m.back().powerOf = 9;   // the Rect's power section
+        };
+        { // Mesa Dual Rectifier (2025), modern channel
+            auto c = m[9].c;
+            addPre ("Preamps", "Recto Modern Pre", "Dual Rectifier 2025 preamp", c, { { "gain", 6.0f }, { "bass", 6.0f }, { "mid", 4.0f }, { "treble", 6.0f }, { "master", 5.0f } });
+        }
+        { // Diezel VH4, channel 4: five stages, the stack late
+            auto c = m[9].c;
+            addPre ("Preamps", "German Ch4 Pre", "VH4 channel 4 preamp", c, { { "gain", 6.0f }, { "bass", 5.0f }, { "mid", 5.0f }, { "treble", 5.5f }, { "master", 5.0f } });
         }
         // the circuits fitted to captures of the real amps
         auto fit = [&m] (const char* name, const std::function<void (TubeCircuit&)>& f) { for (auto& x : m) if (x.name == name) f (x.c); };
@@ -307,8 +360,8 @@ const std::vector<TubeAmpModel>& TubeAmpBlock::models()
 //==============================================================================
 TubeAmpBlock::TubeAmpBlock()
     : Block (NodeType::TubeAmp, [] {
-        juce::StringArray modelNames, pre, pwr, rect;
-        for (auto& m : models()) modelNames.add (m.name);
+        juce::StringArray modelNames, powerNames, pre, pwr, rect;
+        for (auto& m : models()) { modelNames.add (m.name); powerNames.add (m.preampOnly ? m.name + " (" + models()[(size_t) defaultPowerFor ((int) modelNames.size() - 1)].name + ")" : m.name); }
         for (auto& t : preampTubes()) pre.add (t.name);
         for (auto& t : powerTubes()) pwr.add (t.name);
         for (auto& r : rectifiers) rect.add (r.name);
@@ -324,7 +377,7 @@ TubeAmpBlock::TubeAmpBlock()
             P ("master", "Master", 0.0f, 10.0f, 5.0f).rand (3.0f, 7.0f),
             P ("level", "Level", -24.0f, 12.0f, 0.0f, "dB").fixed(),
             Toggle ("bright", "Bright", false),
-            Choice ("pretube", "Preamp Tube", pre, 0).fixed(),
+            Choice ("pretube", "Preamp Tube", pre, 0),
             P ("intrim", "Input Trim", -12.0f, 12.0f, 0.0f, "dB").fixed(),
             P ("boost", "Boost", 0.0f, 20.0f, 0.0f, "dB").fixed(),
             P ("cathode", "Cath Bypass", 0.0f, 10.0f, 5.0f).fixed(),
@@ -333,13 +386,13 @@ TubeAmpBlock::TubeAmpBlock()
             P ("blocking", "Blocking", 0.0f, 10.0f, 5.0f).fixed(),
             P ("lowcut", "Low Cut", 10.0f, 400.0f, 20.0f, "Hz").mid (60.0f).fixed(),
             P ("hicut", "High Cut", 2000.0f, 20000.0f, 20000.0f, "Hz").mid (7000.0f).fixed(),
-            Choice ("powertube", "Power Tube", pwr, 0).fixed(),
+            Choice ("powertube", "Power Tube", pwr, 0),
             P ("match", "Xfmr Match", 50.0f, 200.0f, 100.0f, "%").mid (100.0f).fixed(),
             P ("bias", "Bias", 30.0f, 100.0f, 65.0f, "%").fixed(),
             P ("nfb", "Neg Feedback", 0.0f, 10.0f, 5.0f).fixed(),
             P ("presfreq", "Pres Freq", 1000.0f, 10000.0f, 4000.0f, "Hz").mid (3500.0f).fixed(),
             P ("depthfreq", "Depth Freq", 40.0f, 250.0f, 100.0f, "Hz").mid (100.0f).fixed(),
-            Choice ("rect", "Rectifier", rect, 0).fixed(),
+            Choice ("rect", "Rectifier", rect, 0),
             P ("sag", "Sag", 0.0f, 10.0f, 5.0f).fixed(),
             P ("bplus", "B+", 80.0f, 115.0f, 100.0f, "%").fixed(),
             P ("recovery", "Filter Caps", 0.0f, 10.0f, 5.0f).fixed(),
@@ -355,7 +408,10 @@ TubeAmpBlock::TubeAmpBlock()
             P ("eqhimid", "High Mid", -12.0f, 12.0f, 0.0f, "dB").fixed(),
             P ("eqhigh", "High", -12.0f, 12.0f, 0.0f, "dB").fixed(),
             P ("comp", "Compressor", 0.0f, 10.0f, 0.0f).fixed(),
-            P ("gate", "Gate", 0.0f, 10.0f, 0.0f).fixed() };
+            P ("gate", "Gate", 0.0f, 10.0f, 0.0f).fixed(),
+            Choice ("preamp", "Preamp", modelNames, 0),
+            Choice ("poweramp", "Power Amp", powerNames, 0),
+            Choice ("section", "Sections", { "Full amp", "Preamp", "Power amp" }, 0).fixed() };
     }())
 {
     jassert (numParams() == TubeAmpBlock::numTubeParams);
@@ -373,13 +429,13 @@ std::vector<int> TubeAmpBlock::pageParams (int page) const
 {
     switch (page)
     {
-        case Preamp:   return { pPreTube, pInTrim, pBoost, pCathode, pBrightCap, pPreBias, pBlocking, pLowCut, pHiCut };
-        case Power:    return { pPowerTube, pBias, pNfb, pMatch, pPresFreq, pDepthFreq };
+        case Preamp:   return { pPreamp, pPreTube, pInTrim, pBoost, pCathode, pBrightCap, pPreBias, pBlocking, pLowCut, pHiCut };
+        case Power:    return { pPowerAmp, pPowerTube, pBias, pNfb, pMatch, pPresFreq, pDepthFreq };
         case Supply:   return { pRect, pSag, pBplus, pRecovery, pHum };
         case Speaker:  return { pSpkRes, pSpkResAmt, pSpkHf, pXDrive, pXLow, pXHigh };
         case Eq:       return { pEqLow, pEqLoMid, pEqHiMid, pEqHigh };
         case Dynamics: return { pComp, pGate };
-        default:       return { pGain, pBass, pMid, pTreble, pPresence, pDepth, pMaster, pLevel, pBright };
+        default:       return { pGain, pBass, pMid, pTreble, pPresence, pDepth, pMaster, pLevel, pBright, pSection };
     }
 }
 
@@ -389,6 +445,30 @@ std::vector<int> TubeAmpBlock::panelOrder() const
     for (int p : pageParams (getChoice (pPage)))
         if (! (p == pMid && model().c.fixedMid >= 0.0)) v.push_back (p);
     return v;
+}
+
+int TubeAmpBlock::defaultPowerFor (int m)
+{
+    const auto& ms = models();
+    if (! juce::isPositiveAndBelow (m, (int) ms.size()) || ! ms[(size_t) m].preampOnly) return m;
+    if (juce::isPositiveAndBelow (ms[(size_t) m].powerOf, (int) ms.size())) return ms[(size_t) m].powerOf;
+    // a preamp alone plays into the nearest full amp of its kind
+    for (int k = 0; k < (int) ms.size(); ++k) if (! ms[(size_t) k].preampOnly && ms[(size_t) k].section == ms[(size_t) m].section && ms[(size_t) k].c.watts >= 100) return k;
+    for (int k = 0; k < (int) ms.size(); ++k) if (! ms[(size_t) k].preampOnly) return k;
+    return 0;
+}
+
+const TubeAmpModel& TubeAmpBlock::preampModel() const
+{
+    const auto& ms = models();
+    return ms[(size_t) juce::jlimit (0, (int) ms.size() - 1, getChoice (pPreamp))];
+}
+
+const TubeAmpModel& TubeAmpBlock::powerModel() const
+{
+    const auto& ms = models();
+    const int p = juce::jlimit (0, (int) ms.size() - 1, getChoice (pPowerAmp));
+    return ms[(size_t) defaultPowerFor (p)];
 }
 
 const TubeAmpModel& TubeAmpBlock::model() const
@@ -407,14 +487,14 @@ juce::String TubeAmpBlock::getDetail() const
 juce::StringArray TubeAmpBlock::getChoiceAliases (int i) const
 {
     juce::StringArray a;
-    if (i == pModel) for (auto& m : models()) a.add (m.aka);
+    if (i == pModel || i == pPreamp || i == pPowerAmp) for (auto& m : models()) a.add (m.aka);
     return a;
 }
 
 std::vector<std::pair<int, juce::String>> TubeAmpBlock::getChoiceSections (int i) const
 {
     std::vector<std::pair<int, juce::String>> s;
-    if (i != pModel) return s;
+    if (i != pModel && i != pPreamp && i != pPowerAmp) return s;
     juce::String last;
     const auto& ms = models();
     for (int k = 0; k < (int) ms.size(); ++k)
@@ -433,18 +513,41 @@ juce::String TubeAmpBlock::formatValue (int i, float v) const
 
 void TubeAmpBlock::onChoiceChanged (int param)
 {
+    // a new preamp or power section on its own: its valves and the parts that go with it
+    if (param == pPreamp) { preampPartsFrom (preampModel().c); return; }
+    if (param == pPowerAmp) { powerPartsFrom (powerModel().c); return; }
     if (param != pModel) return;
+    set (pPreamp, (float) getChoice (pModel));
+    set (pPowerAmp, (float) getChoice (pModel));
     const auto& m = model();
     const auto& c = m.c;
     // the knobs back to the amp's own, and its parts on the other pages
     for (int p : { pGain, pBass, pMid, pTreble, pPresence, pDepth, pMaster }) set (p, getSpecs()[(size_t) p].def);
     partsFrom (c);
+    if (m.preampOnly) powerPartsFrom (powerModel().c);
     for (auto& [id, value] : m.stock) set (indexOf (id.toRawUTF8()), value);
 }
 
 void TubeAmpBlock::partsFrom (const TubeCircuit& c)
 {
+    preampPartsFrom (c);
+    powerPartsFrom (c);
+    for (int p : { pCathode, pBlocking, pSag, pRecovery, pSpkResAmt, pSpkHf, pXDrive }) set (p, 5.0f);
+    for (int p : { pInTrim, pBoost, pPreBias, pHum, pEqLow, pEqLoMid, pEqHiMid, pEqHigh, pComp, pGate }) set (p, 0.0f);
+    set (pMatch, 100.0f); set (pBplus, 100.0f); set (pLowCut, 20.0f); set (pHiCut, 20000.0f);
+}
+
+void TubeAmpBlock::preampPartsFrom (const TubeCircuit& c)
+{
     set (pPreTube, (float) c.preTube);
+    double bc = 0;
+    for (auto& e : c.pre) if (e.kind == AmpElement::GainPot && ! e.fixedNet) bc = e.brightC;
+    set (pBrightCap, (float) (bc * 1e12));
+    set (pBright, bc > 0.0 ? 1.0f : 0.0f);
+}
+
+void TubeAmpBlock::powerPartsFrom (const TubeCircuit& c)
+{
     set (pPowerTube, (float) c.powerTube);
     set (pRect, (float) c.rect);
     set (pBias, (float) c.biasPct);
@@ -454,13 +557,6 @@ void TubeAmpBlock::partsFrom (const TubeCircuit& c)
     set (pSpkRes, (float) c.spkRes);
     set (pXLow, (float) c.otLow);
     set (pXHigh, (float) c.otHigh);
-    double bc = 0;
-    for (auto& e : c.pre) if (e.kind == AmpElement::GainPot && ! e.fixedNet) bc = e.brightC;
-    set (pBrightCap, (float) (bc * 1e12));
-    set (pBright, bc > 0.0 ? 1.0f : 0.0f);
-    for (int p : { pCathode, pBlocking, pSag, pRecovery, pSpkResAmt, pSpkHf, pXDrive }) set (p, 5.0f);
-    for (int p : { pInTrim, pBoost, pPreBias, pHum, pEqLow, pEqLoMid, pEqHiMid, pEqHigh, pComp, pGate }) set (p, 0.0f);
-    set (pMatch, 100.0f); set (pBplus, 100.0f); set (pLowCut, 20.0f); set (pHiCut, 20000.0f);
 }
 
 int TubeAmpBlock::getLatency() const noexcept
@@ -542,7 +638,18 @@ void TubeAmpBlock::prepareImpl (double sr, int block)
 
 TubeCircuit TubeAmpBlock::circuit() const noexcept
 {
-    auto c = custom.has_value() ? *custom : model().c;
+    TubeCircuit c;
+    if (custom.has_value()) c = *custom;
+    else
+    {
+        // the preamp's parts from one amp, the power amp's (and the supply, transformer, speaker) from another
+        c = powerModel().c;
+        const auto& p = preampModel().c;
+        c.pre = p.pre; c.stack = p.stack; c.fixedMid = p.fixedMid; c.taperK = p.taperK; c.inputDb = p.inputDb; c.gridK = p.gridK;
+        c.voiceLowDb = p.voiceLowDb; c.voiceMidHz = p.voiceMidHz; c.voiceMidDb = p.voiceMidDb; c.voiceMidQ = p.voiceMidQ; c.voiceHighDb = p.voiceHighDb;
+        c.trimDb = 0.5 * (c.trimDb + p.trimDb);
+        c.preOutDb = p.preOutDb;
+    }
     c.preTube = juce::jlimit (0, (int) preampTubes().size() - 1, getChoice (pPreTube));
     c.powerTube = juce::jlimit (0, (int) powerTubes().size() - 1, getChoice (pPowerTube));
     c.rect = juce::jlimit (0, 3, getChoice (pRect));
@@ -648,6 +755,8 @@ void TubeAmpBlock::design() noexcept
 
     // output
     outScale = 1.0 / vRated * dbToGain ((float) (c.trimDb - 24.0));
+    section = getChoice (pSection);
+    preOutScale = dbToGain ((float) (c.preOutDb - 12.0)) / 40.0;
     levelG = dbToGain (get (pLevel));
     dcA = std::exp (-twoPi * 8.0 / baseRate);
     piDcA = std::exp (-twoPi * 6.0 / fs);
@@ -669,7 +778,7 @@ void TubeAmpBlock::design() noexcept
     gateA = std::exp (-1.0 / (0.02 * baseRate));
 
     // what sets DC: a new amp or tube starts from its idle; bias and supply changes just move it
-    if (dcWatch.changed ({ (float) getChoice (pModel), (float) c.preTube, (float) c.powerTube, (float) c.rect }) || ! sameShape)
+    if (dcWatch.changed ({ (float) getChoice (pPreamp), (float) getChoice (pPowerAmp), (float) getChoice (pSection), (float) c.preTube, (float) c.powerTube, (float) c.rect }) || ! sameShape)
         operatingPoint();
     else
         biasPoint();
@@ -840,7 +949,8 @@ double TubeAmpBlock::tick (double vin) noexcept
     const double b3now = b3 + humAmt * (b1 - b1Slow);
     double ipSum = 0.0;
     double prevVpAbs = 0.0;
-    for (auto& s : st)
+    if (section == PowerAmpOnly) x *= 250.0;   // straight into the phase inverter (a preamp's level)
+    else for (auto& s : st)
     {
         switch (s.kind)
         {
@@ -902,6 +1012,12 @@ double TubeAmpBlock::tick (double vin) noexcept
     ipPre = ipSum;
     if (hiCutOn) x = hiCutZ = x + hiCutA * (hiCutZ - x);
     x *= masterS;
+    if (section == PreampOnly)
+    {
+        // the preamp alone (an FX send): what it gives, without the power amp's load
+        piDcZ = x + piDcA * (piDcZ - x);
+        return (x - piDcZ) * preOutScale;
+    }
     piDcZ = x + piDcA * (piDcZ - x);   // the coupling cap into the phase inverter
     x -= piDcZ;
 

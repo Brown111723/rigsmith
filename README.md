@@ -20,11 +20,13 @@ A standalone Windows guitar rig built around **Neural Amp Modeler**, with a flex
 
 ![A randomised rig: three NAM amps with their cabs in parallel, then delay and shimmer reverb](docs/screenshot-random.png)
 
-## New in 0.23
+## New in 0.23 and 0.24
 
 - **Tube Amp**: a new amp built part by part and solved as a circuit every sample, 4x oversampled. Every preamp valve is a real stage (plate load, cathode resistor and bypass cap, grid current through the source impedance charging the coupling cap, so it blocks and recovers as the real thing does), cathode followers, the amp's actual tone stack, a long-tailed-pair phase inverter, push-pull power valves (fixed or cathode biased) on an output transformer that saturates, driving a speaker's impedance (its resonance and voice coil) with negative feedback that Presence and Depth shape, and a power supply whose rectifier and filter caps sag under every stage's real current.
   - **Ten amps**: Blackface Clean, Tweed Bass, Chime 30, Class A 15, Plexi 100, Brit 800, Smooth OD, Mark Lead, Lead 5, Rect.
   - **Pages** like a modeller's: Basic, Preamp (valve type, input trim and boost, cathode bypass, bright cap, preamp bias, blocking, low / high cut), Power Amp (valve type, bias, negative feedback, transformer match, presence and depth frequencies), Supply (rectifier, sag, B+, filter caps, hum), Speaker (resonance, its amount, voice coil, transformer drive, low and high), EQ and Dynamics.
+- **Fitted to the real amps**: Brit 800, Lead 5, Chime 30, 5150 II, Brit 800 6550, Blackmore, Terror and Bassman 50 have their parts fitted to NAM captures of the real amps (gain sweeps at known settings): `RigsmithTests x --fit <job>` plays tones and strums through the captures and the Tube Amp and moves the circuit until their harmonics, compression and spectrum agree.
+- **Swappable sections**: Preamp (on the Preamp page) and Power Amp (on the Power Amp page) are separate choices: a Rectifier preamp into a Plexi's EL34s, a Blackface preamp into 6550s. Two preamps fitted from preamp-only captures (Recto Modern Pre, German Ch4 Pre). **Sections** on the Basic page plays the full amp, the preamp alone (an FX send) or the power amp alone (after another preamp or pedal). The dice swap preamps, power sections, valves and rectifiers too.
 - **A/B Compare** (a split mode): every path runs, one is heard at a time at the same loudness as path A (learnt as you play), so the louder one doesn't win. **Blind test** shuffles the paths behind X, Y... until you press Reveal. Put the Tube Amp on one path and a NAM capture on the other.
 
 ## New in 0.16

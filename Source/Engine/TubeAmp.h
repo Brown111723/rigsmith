@@ -79,6 +79,7 @@ struct TubeCircuit
     double spkRes = 85, spkResOhm = 40, spkLe = 0.45e-3;
     double watts = 100;
     double trimDb = 0;                        // level match between models
+    double preOutDb = 0;                      // the preamp heard alone: its level
     double gridK = 1.0;                       // grid current, against the valve's own (fitted)
     double taperK = 4.6;                      // the gain and master pots' log taper (4.6: 10% at half way)
     double inputDb = 0;                       // the input's sensitivity (fitted to captures of the real amp)
@@ -91,6 +92,8 @@ struct TubeAmpModel
     juce::String name, aka, section;
     TubeCircuit c;
     std::vector<std::pair<juce::String, float>> stock;   // where its controls start (by id)
+    bool preampOnly = false;   // fitted to a preamp alone: its power section is another amp's
+    int powerOf = -1;          // (which one)
 };
 
 //==============================================================================
@@ -128,6 +131,8 @@ public:
         pSpkRes, pSpkResAmt, pSpkHf, pXDrive, pXLow, pXHigh,
         pEqLow, pEqLoMid, pEqHiMid, pEqHigh,
         pComp, pGate,
+        // v0.24: the preamp and the power amp are separate sections
+        pPreamp, pPowerAmp, pSection,
         numTubeParams
     };
     enum Page { Basic = 0, Preamp, Power, Supply, Speaker, Eq, Dynamics, numPages };
@@ -139,6 +144,11 @@ public:
     static const std::vector<TubeCurve>& preampTubes();
     static const std::vector<TubeCurve>& powerTubes();
     const TubeAmpModel& model() const;
+    /** The model whose preamp / power amp is in use. */
+    const TubeAmpModel& preampModel() const;
+    const TubeAmpModel& powerModel() const;
+    /** The power section a preamp-only model plays into when picked as a whole amp. */
+    static int defaultPowerFor (int model);
     /** The fitter (and tests): play a circuit of its own instead of the model's (keeping its tube and rectifier picks). */
     void setCircuit (const TubeCircuit& c) { custom = c; watchReset = true; partsFrom (c); }
     TubeCircuit currentCircuit() const noexcept { return circuit(); }
@@ -180,6 +190,11 @@ private:
 
     /** The pages' settings that come from the circuit (valves, bias, feedback, speaker...). */
     void partsFrom (const TubeCircuit&);
+    void preampPartsFrom (const TubeCircuit&);
+    void powerPartsFrom (const TubeCircuit&);
+    enum Section { FullAmp = 0, PreampOnly, PowerAmpOnly };
+    int section = FullAmp;
+    double preOutScale = 1.0 / 40.0;
     void design() noexcept;
     void operatingPoint() noexcept;
     void biasPoint() noexcept;

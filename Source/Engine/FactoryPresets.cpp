@@ -358,6 +358,9 @@ namespace
             fp ("Singing lead", "Smooth overdrive: sustain for days", { { "model", tube ("Smooth") }, { "gain", 7 }, { "mid", 7 }, { "treble", 5 }, { "presence", 4.5f } }),
             fp ("Modern metal", "Rectifier, tight and gated", { { "model", tube ("Rect") }, { "gain", 7.5f }, { "boost", 6 }, { "lowcut", 110 }, { "bass", 6 }, { "mid", 3.5f }, { "treble", 6.5f }, { "gate", 4 } }),
             fp ("Lead chug", "5150: palm-mute crunch, solo-ready", { { "model", tube ("5150") }, { "gain", 6.5f }, { "lowcut", 80 }, { "bass", 5 }, { "mid", 5.5f }, { "treble", 6 }, { "gate", 3 } }),
+            fp ("Recto into a Plexi", "Swapped sections: a Rectifier preamp into the Plexi's EL34s", { { "model", tube ("Plexi") }, { "preamp", tube ("Recto Modern") }, { "gain", 6 }, { "bass", 5 }, { "mid", 5 }, { "treble", 6 }, { "master", 6 } }),
+            fp ("Blackface preamp, 6550 power", "Fender sparkle with a huge, clean KT88 power section", { { "model", tube ("Blackface") }, { "poweramp", tube ("6550") }, { "gain", 4 }, { "master", 7 } }),
+            fp ("Terror crunch", "Orange lunchbox: one tone knob, EL84 grind", { { "model", tube ("Terror") }, { "gain", 6.5f }, { "treble", 8 }, { "master", 8 } }),
             fp ("Mark solo", "IIC+ lead: the stack up front, scooped and searing", { { "model", tube ("Mark") }, { "gain", 7 }, { "bass", 2.5f }, { "mid", 3.5f }, { "treble", 7.5f }, { "eqlomid", -3 }, { "eqlow", 2 } }) };
 
         m[NodeType::Amp] = {

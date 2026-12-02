@@ -541,6 +541,15 @@ int runTubeReport()
         std::printf ("%-18s %6.1f %6.1f %6.1f %6.1f %6.1f %6.1f %+7.1f %6.0f %6.0f %6.2f %6.2f%s\n", ms[(size_t) m].name.toRawUTF8(), h.thd, h.h2, h.h3, h2.thd, h8.thd, h8.h2,
                      lv.rmsDb - in.rmsDb, idleB, sagB, ip0, cpu, lv.finite ? "" : "  NOT FINITE");
     }
+    for (int m = 0; m < (int) ms.size(); ++m)
+        for (int sec = 1; sec <= 2; ++sec)
+        {
+            TubeAmpBlock a;
+            a.set (TubeAmpBlock::pModel, (float) m); a.onChoiceChanged (TubeAmpBlock::pModel);
+            a.set (TubeAmpBlock::pSection, (float) sec);
+            const auto lv = through (a, sig, sr);
+            std::printf ("%-18s %s: %+6.1f dB%s\n", ms[(size_t) m].name.toRawUTF8(), sec == 1 ? "preamp alone   " : "power amp alone", lv.rmsDb - in.rmsDb, lv.finite ? "" : "  NOT FINITE");
+        }
     return 0;
 }
 
