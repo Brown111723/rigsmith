@@ -145,6 +145,9 @@ int runAmpReport();
 int runTubeReport();
 int runTubeDebug (int, float, float);
 int runTubeResponse (int, float, float);
+int runTubeAlias (int, float);
+int runTubeRender (const juce::File&, const juce::File&, int, int);
+int runRigRender (const juce::File&, const juce::File&, int, int);
 namespace rig { int runFit (const juce::File&, int); }
 
 int main (int argc, char** argv)
@@ -180,6 +183,9 @@ int main (int argc, char** argv)
         if (juce::String (argv[a]) == "--amps") return runAmpReport();
         if (juce::String (argv[a]) == "--tubes") return runTubeReport();
         if (juce::String (argv[a]) == "--fit") return rig::runFit (juce::File (argv[a + 1]), a + 2 < argc ? juce::String (argv[a + 2]).getIntValue() : 40);
+        if (juce::String (argv[a]) == "--rigrender") return runRigRender (juce::File (argv[a + 1]), juce::File (argv[a + 2]), juce::String (argv[a + 3]).getIntValue(), a + 4 < argc ? juce::String (argv[a + 4]).getIntValue() : -1);
+        if (juce::String (argv[a]) == "--tuberender") return runTubeRender (juce::File (argv[a + 1]), juce::File (argv[a + 2]), juce::String (argv[a + 3]).getIntValue(), a + 4 < argc ? juce::String (argv[a + 4]).getIntValue() : -1);
+        if (juce::String (argv[a]) == "--tubealias") return runTubeAlias (juce::String (argv[a + 1]).getIntValue(), (float) juce::String (argv[a + 2]).getDoubleValue());
         if (juce::String (argv[a]) == "--tuberesp") return runTubeResponse (juce::String (argv[a + 1]).getIntValue(), (float) juce::String (argv[a + 2]).getDoubleValue(), (float) juce::String (argv[a + 3]).getDoubleValue());
         if (juce::String (argv[a]) == "--tubedebug") return runTubeDebug (juce::String (argv[a + 1]).getIntValue(), (float) juce::String (argv[a + 2]).getDoubleValue(), (float) juce::String (argv[a + 3]).getDoubleValue());
         if (juce::String (argv[a]) == "--calibrate") return runCalibrate (models);
@@ -391,6 +397,33 @@ int main (int argc, char** argv)
         CHECK (nb.formatValue (0, 3.14159f) == "+3.1 dB", "dB values round to one decimal");
     }
 
+    // sends and returns: a series send stops the signal, its return brings it back elsewhere
+    {
+        Engine e;
+        e.prepare (48000.0, 256);
+        e.limiterOn = false;
+        auto& root = e.getRoot();
+        while (! root.nodes.empty()) e.remove (root.nodes[0]->id);
+        bool finite;
+        const float dry = runNoise (e, 20, 256, &finite);
+        auto* s = dynamic_cast<SendBlock*> (e.insert (e.createNode (NodeType::Send), root, 0));
+        s->set (SendBlock::pThru, 0.0f);
+        const float stopped = runNoise (e, 20, 256, &finite);
+        auto* r = dynamic_cast<ReturnBlock*> (e.insert (e.createNode (NodeType::Return), root, 1));
+        r->set (ReturnBlock::pMode, 1.0f);
+        const float back = runNoise (e, 20, 256, &finite);
+        std::printf ("      send/return: dry %.3f, stopped %.4f, returned %.3f\n", dry, stopped, back);
+        CHECK (stopped < 1.0e-6f && std::abs (back - dry) < 0.01f && ! r->late.load(), "send / return: a series loop sends and comes back");
+        r->set (ReturnBlock::pBus, 1.0f);
+        CHECK (runNoise (e, 10, 256, &finite) < 1.0e-6f, "send / return: another bus is silent");
+        // the return first, the send after: it hears the chunk before, and says so
+        r->set (ReturnBlock::pBus, 0.0f);
+        e.remove (r->id);
+        auto* r2 = dynamic_cast<ReturnBlock*> (e.insert (e.createNode (NodeType::Return), root, 0));
+        runNoise (e, 10, 256, &finite);
+        CHECK (r2->late.load(), "send / return: a return before its send is a chunk late");
+    }
+
     // A/B Compare: one path heard at a time, matched to A's loudness; a blind test shuffles them
     {
         Engine e;
@@ -461,7 +494,7 @@ int main (int argc, char** argv)
         };
         int plexi = 0;
         for (int m = 0; m < (int) TubeAmpBlock::models().size(); ++m) if (TubeAmpBlock::models()[(size_t) m].name.contains ("Plexi")) plexi = m;
-        auto make = [plexi] { auto a = std::make_unique<TubeAmpBlock>(); a->set (TubeAmpBlock::pModel, (float) plexi); a->onChoiceChanged (TubeAmpBlock::pModel); return a; };
+        auto make = [plexi] { auto a = std::make_unique<TubeAmpBlock>(); a->set (TubeAmpBlock::pModel, (float) plexi); a->onChoiceChanged (TubeAmpBlock::pModel); a->set (TubeAmpBlock::pMatchIn, 0.0f); return a; };
 
         {   // the supply sags under a loud note and recovers
             auto a = make();
@@ -1067,7 +1100,9 @@ int main (int argc, char** argv)
         Engine e;
         e.prepare (48000.0, 256);
         e.loadFactory (0);
-        auto* nam = dynamic_cast<NamBlock*> (e.getRoot().nodes[1].get());
+        // (the default rig has the Tube Amp: a NAM block in its place)
+        e.remove (e.getRoot().nodes[1]->id);
+        auto* nam = dynamic_cast<NamBlock*> (e.insert (e.createNode (NodeType::Nam), e.getRoot(), 1));
         auto* ir = dynamic_cast<IrBlock*> (e.getRoot().nodes[2].get());
         juce::String err;
         ir->loadIr (testDir.getChildFile ("Library/Cabs/1 Greenback.wav"), err);

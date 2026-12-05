@@ -376,6 +376,7 @@ private:
     int blockSize = 512;
     std::vector<float> keyBuffer;   // the rig's input, for keyed gates and the modulators
     std::array<std::atomic<float>, RigIo::maxChannels> inputPeaks {};
+    RigBuses buses;
     double hostPpq = -1.0;
     bool safeStart = false, firstRun = false;
     juce::String loadHangNotice;

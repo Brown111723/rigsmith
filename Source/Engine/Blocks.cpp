@@ -208,6 +208,69 @@ void EqBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
 }
 
 //==============================================================================
+//==============================================================================
+SendBlock::SendBlock()
+    : Block (NodeType::Send, { Choice ("bus", "Bus", { "1", "2", "3", "4" }, 0).fixed(),
+                               P ("level", "Send Level", -60.0f, 12.0f, 0.0f, "dB").fixed(),
+                               Toggle ("thru", "Carry On", true).fixed() })
+{
+}
+
+juce::String SendBlock::getDetail() const
+{
+    return "Bus " + juce::String (getChoice (pBus) + 1) + (get (pThru) > 0.5f ? "" : ", stops here");
+}
+
+void SendBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
+{
+    if (auto* rb = RigBuses::current)
+    {
+        auto& bus = rb->bus[(size_t) juce::jlimit (0, RigBuses::numBuses - 1, getChoice (pBus))];
+        if (bus.audio.getNumSamples() >= n)
+        {
+            const float g = dbToGain (get (pLevel));
+            // two Sends on one bus in the same chunk: they mix
+            const bool add = bus.cycle == rb->cycle;
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                if (add) bus.audio.addFrom (ch, 0, b, juce::jmin (ch, b.getNumChannels() - 1), 0, n, g);
+                else bus.audio.copyFromWithRamp (ch, 0, b.getReadPointer (juce::jmin (ch, b.getNumChannels() - 1)), n, g, g);
+            }
+            bus.len = n;
+            bus.cycle = rb->cycle;
+        }
+    }
+    if (get (pThru) < 0.5f) b.clear (0, n);
+}
+
+ReturnBlock::ReturnBlock()
+    : Block (NodeType::Return, { Choice ("bus", "Bus", { "1", "2", "3", "4" }, 0).fixed(),
+                                 P ("level", "Return Level", -60.0f, 12.0f, 0.0f, "dB").fixed(),
+                                 Choice ("mode", "Mode", { "Add", "Replace" }, 0).fixed() })
+{
+}
+
+juce::String ReturnBlock::getDetail() const
+{
+    return "Bus " + juce::String (getChoice (pBus) + 1) + (getChoice (pMode) == 1 ? ", replaces" : ", added")
+         + (late.load() ? " (a chunk late: its Send comes after it)" : "");
+}
+
+void ReturnBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
+{
+    const bool replace = getChoice (pMode) == 1;
+    auto* rb = RigBuses::current;
+    const RigBuses::Bus* bus = rb != nullptr ? &rb->bus[(size_t) juce::jlimit (0, RigBuses::numBuses - 1, getChoice (pBus))] : nullptr;
+    // a bus nobody has sent to lately is silence
+    const bool live = bus != nullptr && bus->cycle + 2 >= rb->cycle && bus->cycle > 0 && bus->len >= n;
+    late = live && bus->cycle != rb->cycle;
+    if (replace) b.clear (0, n);
+    if (! live) return;
+    const float g = dbToGain (get (pLevel));
+    for (int ch = 0; ch < b.getNumChannels(); ++ch)
+        b.addFrom (ch, 0, bus->audio, juce::jmin (ch, 1), 0, n, g);
+}
+
 GainBlock::GainBlock()
     : Block (NodeType::Gain, {
         P ("gain", "Gain", -40.0f, 24.0f, 0.0f, "dB").fixed(),

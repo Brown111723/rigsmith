@@ -22,25 +22,25 @@ struct TubeCurve
 /** A smooth function of two variables, tabulated: bilinear lookup with its slopes. */
 struct Table2D
 {
-    float x0 = 0, y0 = 0, sx = 1, sy = 1;
+    double x0 = 0, y0 = 0, sx = 1, sy = 1;
     int nx = 2, ny = 2;
-    std::vector<float> v;
+    std::vector<double> v;   // double: a first stage's tiny currents, amplified 100 dB, mustn't hiss
     void build (int nx, float x0, float x1, int ny, float y0, float y1, const std::function<double (double, double)>& f);
-    inline float at (float x, float y, float& dx, float& dy) const noexcept
+    inline double at (double x, double y, double& dx, double& dy) const noexcept
     {
-        const float fx = juce::jlimit (0.0f, (float) (nx - 1) - 1.0e-3f, (x - x0) * sx);
-        const float fy = juce::jlimit (0.0f, (float) (ny - 1) - 1.0e-3f, (y - y0) * sy);
+        const double fx = juce::jlimit (0.0, (double) (nx - 1) - 1.0e-6, (x - x0) * sx);
+        const double fy = juce::jlimit (0.0, (double) (ny - 1) - 1.0e-6, (y - y0) * sy);
         const int ix = (int) fx, iy = (int) fy;
-        const float tx = fx - (float) ix, ty = fy - (float) iy;
-        const float* r0 = v.data() + (size_t) iy * (size_t) nx + (size_t) ix;
-        const float* r1 = r0 + nx;
-        const float a = r0[0], b = r0[1], c = r1[0], d = r1[1];
-        const float top = a + (b - a) * tx, bot = c + (d - c) * tx;
+        const double tx = fx - (double) ix, ty = fy - (double) iy;
+        const double* r0 = v.data() + (size_t) iy * (size_t) nx + (size_t) ix;
+        const double* r1 = r0 + nx;
+        const double a = r0[0], b = r0[1], c = r1[0], d = r1[1];
+        const double top = a + (b - a) * tx, bot = c + (d - c) * tx;
         dx = ((b - a) + ((d - c) - (b - a)) * ty) * sx;
         dy = (bot - top) * sy;
         return top + (bot - top) * ty;
     }
-    inline float at (float x, float y) const noexcept { float a, b; return at (x, y, a, b); }
+    inline double at (double x, double y) const noexcept { double a, b; return at (x, y, a, b); }
 };
 
 //==============================================================================
@@ -133,8 +133,11 @@ public:
         pComp, pGate,
         // v0.24: the preamp and the power amp are separate sections
         pPreamp, pPowerAmp, pSection,
+        // v0.25: match the input's loudness (learnt as you play, then held)
+        pMatchIn, pLearned,
         numTubeParams
     };
+    enum Section { FullAmp = 0, PreampOnly, PowerAmpOnly };
     enum Page { Basic = 0, Preamp, Power, Supply, Speaker, Eq, Dynamics, numPages };
     static juce::StringArray pageNames();
     /** The parameters on a page, in panel order. */
@@ -169,6 +172,8 @@ private:
         AmpElement::Kind kind = AmpElement::Triode;
         double rp = 100e3, rk = 1.5e3, gk = 0, rs = 40e3, rg = 1e6, gcc = 0, bFrac = 0.8, ratio = 1;
         double kgc = 2e-4;
+        // its own decoupling filter off the preamp supply (the first stages the most filtered)
+        double vbF = 0, vbF2 = 0, decA = 0;
         // the grid network: coupling cap voltage and current
         double vc = 0, ic = 0;
         // the triode: plate current, cathode (voltage, cap current), the operating point
@@ -192,7 +197,6 @@ private:
     void partsFrom (const TubeCircuit&);
     void preampPartsFrom (const TubeCircuit&);
     void powerPartsFrom (const TubeCircuit&);
-    enum Section { FullAmp = 0, PreampOnly, PowerAmpOnly };
     int section = FullAmp;
     double preOutScale = 1.0 / 40.0;
     void design() noexcept;
@@ -232,7 +236,7 @@ private:
     double vRated = 40;
     // supply
     double b1 = 470, b2 = 460, b3 = 400, bNoLoad = 470, rRect = 45, c1 = 50e-6, rScr = 1000, c2 = 50e-6, rPre = 10e3, c3 = 22e-6;
-    double rectDrop = 0, mainsC = 1, mainsS = 0, mainsRc = 1, mainsRs = 0, b1Slow = 470, humAmt = 0;
+    double rippleMix = 0, rectDrop = 0, mainsC = 1, mainsS = 0, mainsRc = 1, mainsRs = 0, b1Slow = 470, humAmt = 0;
     double ipPre = 0;
     // output
     Biquad eqLow, eqLoMid, eqHiMid, eqHigh;
@@ -241,6 +245,11 @@ private:
     // dynamics (at the base rate, before the preamp)
     double compEnv = 0, compRatio = 1, compAtt = 0, compRel = 0, gateEnv = 0, gateThr = 0, gateGain = 1, gateA = 0;
     int fade = 0;
+    // Match input
+    double accIn = 0, accOut = 0, makeup = 1.0;
+    int accSamples = 0;
+    bool learning = false;
+    std::array<int, 4> learnKey { -1, -1, -1, -1 };
     std::array<float, numTubeParams> last {};
     std::optional<TubeCircuit> custom;
     bool watchReset = false;

@@ -100,7 +100,8 @@ const char* idOf (int p)
         "spkres", "spkresamt", "spkhf", "xdrive", "xlow", "xhigh",
         "eqlow", "eqlomid", "eqhimid", "eqhigh",
         "comp", "gate",
-        "preamp", "poweramp", "section" };
+        "preamp", "poweramp", "section",
+        "matchin", "learned" };
     static_assert (sizeof (ids) / sizeof (ids[0]) == TubeAmpBlock::numTubeParams);
     return ids[p];
 }
@@ -132,11 +133,11 @@ double TubeCurve::screen (double vg1k, double vg2k) const noexcept
 void Table2D::build (int nx_, float x0_, float x1, int ny_, float y0_, float y1, const std::function<double (double, double)>& f)
 {
     nx = nx_; ny = ny_; x0 = x0_; y0 = y0_;
-    sx = (float) (nx - 1) / (x1 - x0); sy = (float) (ny - 1) / (y1 - y0);
+    sx = (double) (nx - 1) / ((double) x1 - x0); sy = (double) (ny - 1) / ((double) y1 - y0);
     v.resize ((size_t) nx * (size_t) ny);
     for (int j = 0; j < ny; ++j)
         for (int i = 0; i < nx; ++i)
-            v[(size_t) j * (size_t) nx + (size_t) i] = (float) f (x0 + i / (double) sx, y0 + j / (double) sy);
+            v[(size_t) j * (size_t) nx + (size_t) i] = f (x0 + i / sx, y0 + j / sy);
 }
 
 //==============================================================================
@@ -411,7 +412,9 @@ TubeAmpBlock::TubeAmpBlock()
             P ("gate", "Gate", 0.0f, 10.0f, 0.0f).fixed(),
             Choice ("preamp", "Preamp", modelNames, 0),
             Choice ("poweramp", "Power Amp", powerNames, 0),
-            Choice ("section", "Sections", { "Full amp", "Preamp", "Power amp" }, 0).fixed() };
+            Choice ("section", "Sections", { "Full amp", "Preamp", "Power amp" }, 0).fixed(),
+            Toggle ("matchin", "Match Input", true).fixed(),
+            P ("learned", "Learned Level", 0.0f, 30.0f, 0.0f, "dB").fixed() };
     }())
 {
     jassert (numParams() == TubeAmpBlock::numTubeParams);
@@ -435,7 +438,7 @@ std::vector<int> TubeAmpBlock::pageParams (int page) const
         case Speaker:  return { pSpkRes, pSpkResAmt, pSpkHf, pXDrive, pXLow, pXHigh };
         case Eq:       return { pEqLow, pEqLoMid, pEqHiMid, pEqHigh };
         case Dynamics: return { pComp, pGate };
-        default:       return { pGain, pBass, pMid, pTreble, pPresence, pDepth, pMaster, pLevel, pBright, pSection };
+        default:       return { pGain, pBass, pMid, pTreble, pPresence, pDepth, pMaster, pLevel, pBright, pMatchIn, pSection };
     }
 }
 
@@ -519,6 +522,7 @@ void TubeAmpBlock::onChoiceChanged (int param)
     if (param != pModel) return;
     set (pPreamp, (float) getChoice (pModel));
     set (pPowerAmp, (float) getChoice (pModel));
+    set (pLearned, 0.0f);
     const auto& m = model();
     const auto& c = m.c;
     // the knobs back to the amp's own, and its parts on the other pages
@@ -630,7 +634,7 @@ void TubeAmpBlock::prepareImpl (double sr, int block)
         if (s.kind == AmpElement::Triode || s.kind == AmpElement::Follower)
         {
             s.ipQ = s.ip; s.vkQ = s.vk;
-            s.vpQ = s.kind == AmpElement::Triode ? b3 * s.bFrac - s.ip * s.rp : b3 * s.bFrac;
+            s.vpQ = s.kind == AmpElement::Triode ? s.vbF - s.ip * s.rp : s.vbF;
         }
     piDcZ = 0.0;
     fade = 0;
@@ -688,6 +692,12 @@ void TubeAmpBlock::design() noexcept
         s.gk = e.ck > 0.0 ? 2.0 * e.ck * ckMul / T : 0.0;
         s.gcc = 2.0 * e.cc / T;
         s.kgc = pre->kgc * blockMul * c.gridK;
+        {
+            // each stage's own RC off the supply (as wired: the first stage behind the most of them),
+            // so the supply can't carry the last stage's swing back to the first (motorboating)
+            const double n = (double) c.pre.size(), tau = 1.0 + 1.0 * (n - k) / n;
+            s.decA = std::exp (-1.0 / (tau * fs));
+        }
         s.lpA = e.lpHz > 0.0 ? std::exp (-twoPi * e.lpHz / fs) : 0.0;
         s.fixedNet = e.fixedNet; s.rUp = e.rSeries; s.rLow = e.rLoad;
         if (e.kind == AmpElement::GainPot && e.fixedNet) s.brA = e.brightC;
@@ -721,6 +731,7 @@ void TubeAmpBlock::design() noexcept
     pgGcc = 2.0 * c.pgCc / T;
     pgKgc = pwr->kgc * blockMul * c.gridK;
     imbalance = get (pHum) * 0.006;
+    rippleMix = juce::jlimit (0.0, 1.0, get (pHum) / 3.0);
     humAmt = get (pHum) * 0.004;
 
     // transformer and speaker
@@ -854,6 +865,7 @@ void TubeAmpBlock::operatingPoint() noexcept
             }
             s.ip = s.ipQ = 0.5 * (lo + hi);
             s.vk = s.vkQ = s.ip * s.rk;
+            s.vbF = s.vbF2 = vb;
             s.ick = 0.0;
             s.vpQ = vb - s.ip * rp;
             s.srcDc = prevVp;
@@ -909,15 +921,15 @@ double TubeAmpBlock::triodeSolve (Stage& s, double vg, double vb) const noexcept
     const double cA = 1.0 / (1.0 / s.rk + s.gk), cB = ihk * cA;   // vk = cA * ip + cB
     const double rp = s.kind == AmpElement::Follower ? 0.0 : s.rp;
     double ip = s.ip;
-    for (int it = 0; it < 3; ++it)
+    for (int it = 0; it < 4; ++it)
     {
         const double vk = cA * ip + cB;
-        float gpk, ggk;
-        const double i = triTab->at ((float) (vb - ip * rp - vk), (float) (vg - vk), gpk, ggk);
+        double gpk, ggk;
+        const double i = triTab->at (vb - ip * rp - vk, vg - vk, gpk, ggk);
         const double f = ip - i;
         const double df = 1.0 + gpk * (rp + cA) + ggk * cA;
         const double next = juce::jmax (0.0, ip - f / df);
-        const bool done = std::abs (next - ip) < 2.0e-8;
+        const bool done = std::abs (next - ip) < 1.0e-13;
         ip = next;
         if (done) break;
     }
@@ -940,13 +952,13 @@ double TubeAmpBlock::tick (double vin) noexcept
         const double norm = 1.5 - 0.5 * (c0 * c0 + s0 * s0);
         mainsC = c0 * norm; mainsS = s0 * norm;
     }
-    const double vsrc = bNoLoad * std::abs (mainsS) - rectDrop;
-    const double iRect = juce::jmax (0.0, (vsrc - b1) / rRect);
+    // Hum at 0: a clean DC supply (with the same sag); turned up, the rectified mains and its ripple
+    const double vsrc = bNoLoad * (rippleMix * std::abs (mainsS) + (1.0 - rippleMix)) - rectDrop;
+    const double iRect = juce::jmax (0.0, (vsrc - b1) / (rRect * (3.0 - 2.0 * rippleMix)));
 
     // the preamp
     lowCutZ = vin + lowCutA * (lowCutZ - vin);
     double x = vin - lowCutZ;
-    const double b3now = b3 + humAmt * (b1 - b1Slow);
     double ipSum = 0.0;
     double prevVpAbs = 0.0;
     if (section == PowerAmpOnly) x *= 250.0;   // straight into the phase inverter (a preamp's level)
@@ -956,7 +968,9 @@ double TubeAmpBlock::tick (double vin) noexcept
         {
             case AmpElement::Triode:
             {
-                const double vb = b3now * s.bFrac;
+                // each stage's supply, behind its decoupling filters: steady (real amps filter the
+                // preamp's B+ so hard that the power amp's sag can't reach it, or they motorboat)
+                const double vb = s.vbF;
                 const double vg = gridSolve (s.vc, s.ic, s.gcc, s.rg, s.rs, s.kgc, x, 0.0, s.vk);
                 const double vp = triodeSolve (s, vg, vb);
                 ipSum += s.ip;
@@ -967,7 +981,9 @@ double TubeAmpBlock::tick (double vin) noexcept
             }
             case AmpElement::Follower:
             {
-                const double vb = b3now * s.bFrac;
+                // each stage's supply, behind its decoupling filters: steady (real amps filter the
+                // preamp's B+ so hard that the power amp's sag can't reach it, or they motorboat)
+                const double vb = s.vbF;
                 // DC coupled: the grid is the last plate, less what grid current drops across its load
                 double vg = prevVpAbs;
                 const double u0 = vg - s.vk;
@@ -1049,9 +1065,9 @@ double TubeAmpBlock::tick (double vin) noexcept
     // the power tubes' grids
     const double vgA = gridSolve (pgA.vc, pgA.ic, pgGcc, circ.pgRg, circ.pgRs, pgKgc, drvA, vbias, vkP);
     const double vgB = gridSolve (pgB.vc, pgB.ic, pgGcc, circ.pgRg, circ.pgRs, pgKgc, drvB, vbias, vkP);
-    const float vg2 = (float) (b2 - vkP);
-    const double coreA = coreTab->at ((float) (vgA - vkP), vg2) * (1.0 + imbalance);
-    const double coreB = coreTab->at ((float) (vgB - vkP), vg2);
+    const double vg2 = b2 - vkP;
+    const double coreA = coreTab->at (vgA - vkP, vg2) * (1.0 + imbalance);
+    const double coreB = coreTab->at (vgB - vkP, vg2);
     const double kvb = pwr->kvb;
 
     // the speaker as seen from the secondary: vs = zd * isec + vh
@@ -1108,8 +1124,8 @@ double TubeAmpBlock::tick (double vin) noexcept
 
     // what the supply gives: plates and screens from the first caps, the preamp through its droppers
     const double ka = atanPos (juce::jmax (0.0, b1 - nHalf * vs - vkP) / kvb), kb = atanPos (juce::jmax (0.0, b1 + nHalf * vs - vkP) / kvb);
-    const double scrA = scrTab->at ((float) (vgA - vkP), vg2) + 0.5 * coreA * (halfPi - ka);
-    const double scrB = scrTab->at ((float) (vgB - vkP), vg2) + 0.5 * coreB * (halfPi - kb);
+    const double scrA = scrTab->at (vgA - vkP, vg2) + 0.5 * coreA * (halfPi - ka);
+    const double scrB = scrTab->at (vgB - vkP, vg2) + 0.5 * coreB * (halfPi - kb);
     const double iPlates = tps * (iaN + ibN), iScreens = tps * (scrA + scrB);
     const double iScr = (b1 - b2) / rScr, iPre = (b2 - b3) / rPre;
     b1 += T / c1 * (iRect - iPlates - iScr);
@@ -1149,13 +1165,26 @@ void TubeAmpBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
 {
     bool changed = false;
     for (int p = 0; p < numTubeParams; ++p)
-        if (p != pPage && last[(size_t) p] != get (p)) { last[(size_t) p] = get (p); changed = true; }
+        if (p != pPage && p != pLearned && last[(size_t) p] != get (p)) { last[(size_t) p] = get (p); changed = true; }
     if (watchReset) { watchReset = false; changed = true; dcWatch.invalidate(); }
     if (changed) design();
 
     auto* l = b.getWritePointer (0);
     auto* r = b.getNumChannels() > 1 ? b.getWritePointer (1) : nullptr;
     auto* m = monoBuf.getWritePointer (0);
+
+    // Match input: a new amp (or sections) learns how much to lift it to the input's loudness while
+    // you play (a couple of seconds), then holds it. Only ever lifts: a louder amp stays louder.
+    const bool matchOn = get (pMatchIn) > 0.5f;
+    const std::array<int, 4> key { getChoice (pPreamp), getChoice (pPowerAmp), getChoice (pSection), matchOn ? 1 : 0 };
+    if (matchOn && (key != learnKey))
+    {
+        if (learnKey[0] >= 0 || get (pLearned) <= 0.0f) { learning = true; accIn = accOut = 0; accSamples = 0; }
+        learnKey = key;
+    }
+    double ein = 0;
+    if (learning)
+        for (int i = 0; i < n; ++i) { const double x = r != nullptr ? 0.5 * (l[i] + r[i]) : l[i]; ein += x * x; }
     for (int i = 0; i < n; ++i)
     {
         double x = r != nullptr ? 0.5 * (l[i] + r[i]) : l[i];
@@ -1199,7 +1228,26 @@ void TubeAmpBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
         if (voiceOn) y = voHigh.run (voMid.run (voLow.run (y)));
         if (eqOn) y = eqHigh.run (eqHiMid.run (eqLoMid.run (eqLow.run (y))));
         if (fade < 8192) y *= (double) fade++ / 8192.0;
-        const float out = (float) (juce::jlimit (-4.0, 4.0, y) * levelG);
+        m[i] = (float) y;
+    }
+    if (learning)
+    {
+        double eout = 0;
+        for (int i = 0; i < n; ++i) eout += (double) m[i] * m[i];
+        if (ein / n > 4.0e-6)   // only while something's being played
+        {
+            accIn += ein; accOut += eout; accSamples += n;
+            if (accSamples > (int) (baseRate * 0.15) && accOut > 1.0e-12)
+                set (pLearned, (float) juce::jlimit (0.0, 30.0, 10.0 * std::log10 (accIn / accOut)));
+            if (accSamples >= (int) (baseRate * 2.0)) learning = false;
+        }
+    }
+    const double target = matchOn ? std::pow (10.0, get (pLearned) / 20.0) : 1.0;
+    const double step = (target - makeup) / n;
+    for (int i = 0; i < n; ++i)
+    {
+        makeup += step;
+        const float out = (float) (juce::jlimit (-4.0, 4.0, (double) m[i] * makeup) * levelG);
         l[i] = out;
         if (r != nullptr) r[i] = out;
     }

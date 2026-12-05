@@ -3,7 +3,7 @@
 namespace rig
 {
 /** Blocks the dice never touch: locked ones, and tuners (a tool, not a sound). */
-static bool keeps (const Node& n) { return n.locked.load() || n.getType() == NodeType::Tuner || n.getType() == NodeType::Analyzer; }
+static bool keeps (const Node& n) { return n.locked.load() || n.getType() == NodeType::Tuner || n.getType() == NodeType::Analyzer || n.getType() == NodeType::Send || n.getType() == NodeType::Return; }
 
 static std::vector<NodeType> builtInsFor (Category c)
 {

@@ -1421,6 +1421,8 @@ void RigsmithEditor::showNodeMenu (Node& node, juce::Component* anchor)
         m.addItem (42, "Random " + categoryName (Randomiser::categoryOf (node)) + " block  (Shift+R)");
         m.addItem (44, "Block presets...");
     }
+    if (auto* ta = dynamic_cast<TubeAmpBlock*> (&node); ta != nullptr && ta->getChoice (TubeAmpBlock::pSection) == 0)
+        m.addItem (50, "Open an FX loop (preamp | your effects | power amp)");
     m.addSeparator();
     if (split != nullptr)
     {
@@ -1484,6 +1486,16 @@ void RigsmithEditor::showNodeMenu (Node& node, juce::Component* anchor)
             case 42: randomise (*n, RandomType); break;
             case 43: toggleLock (*n); break;
             case 44: showBlockPresetMenu (*n, &inspector); break;
+            case 50:
+                // the amp in two: its preamp, then (after a duplicate) its power amp - effects go between
+                if (auto* d = engine.duplicate (id))
+                {
+                    if (auto* pre = dynamic_cast<Block*> (n)) pre->set (TubeAmpBlock::pSection, (float) TubeAmpBlock::PreampOnly);
+                    if (auto* pw = dynamic_cast<Block*> (d)) pw->set (TubeAmpBlock::pSection, (float) TubeAmpBlock::PowerAmpOnly);
+                    engine.markDirty();
+                    showMessage ("FX loop open: add effects between the preamp and the power amp");
+                }
+                break;
             case 20: if (s) engine.addBranch (*s); break;
             case 21: case 22: case 23: case 24:
                 if (s) { s->setMode ((SplitMode) (r - 21)); engine.storeScene(); engine.markDirty(); inspector.setNode (s); }

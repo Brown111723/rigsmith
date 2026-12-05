@@ -74,6 +74,37 @@ private:
 };
 
 //==============================================================================
+/** A send: copies the signal here to one of the rig's buses. It carries on through (parallel), or
+    stops here (series - an amp's FX send: bring it back with a Return). */
+class SendBlock : public Block
+{
+public:
+    SendBlock();
+    juce::String getName() const override { return "Send"; }
+    juce::String getDetail() const override;
+    enum { pBus = 0, pLevel, pThru };
+
+protected:
+    void prepareImpl (double, int) override {}
+    void processImpl (juce::AudioBuffer<float>&, int) noexcept override;
+};
+
+/** A return: brings a bus back in, added to the signal here or in place of it. */
+class ReturnBlock : public Block
+{
+public:
+    ReturnBlock();
+    juce::String getName() const override { return "Return"; }
+    juce::String getDetail() const override;
+    enum { pBus = 0, pLevel, pMode };
+    /** Set when its Send comes later in the rig (it hears the previous chunk). */
+    std::atomic<bool> late { false };
+
+protected:
+    void prepareImpl (double, int) override {}
+    void processImpl (juce::AudioBuffer<float>&, int) noexcept override;
+};
+
 class GainBlock : public Block
 {
 public:

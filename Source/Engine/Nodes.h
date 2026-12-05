@@ -27,7 +27,9 @@ enum class NodeType
     // v0.20: meters and scopes (pass the sound through untouched)
     Analyzer,
     // v0.23: the component-level tube amp
-    TubeAmp
+    TubeAmp,
+    // v0.25: sends and returns, anywhere in the rig
+    Send, Return
 };
 
 juce::String nodeTypeToString (NodeType);
@@ -74,6 +76,20 @@ struct RigKey
 {
     static inline thread_local const float* data = nullptr;
     static inline thread_local int length = 0;
+};
+
+/** The rig's send / return buses: a Send copies its signal to a bus, a Return anywhere else in the rig
+    (another path of a split, another amp's power section...) picks it up. Set up by the Engine around
+    each chunk; audio thread only. A Return played before its Send (earlier in the rig) hears the
+    previous chunk's audio. */
+struct RigBuses
+{
+    static constexpr int numBuses = 4;
+    struct Bus { juce::AudioBuffer<float> audio; int len = 0; juce::uint64 cycle = 0; };
+    std::array<Bus, numBuses> bus;
+    juce::uint64 cycle = 1;
+    void prepare (int maxBlock) { for (auto& b : bus) { b.audio.setSize (2, maxBlock, false, true, false); b.audio.clear(); b.len = 0; b.cycle = 0; } }
+    static inline thread_local RigBuses* current = nullptr;
 };
 
 /** The audio interface's own channels during this callback, for split paths that take their own

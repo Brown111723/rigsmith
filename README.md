@@ -20,6 +20,13 @@ A standalone Windows guitar rig built around **Neural Amp Modeler**, with a flex
 
 ![A randomised rig: three NAM amps with their cabs in parallel, then delay and shimmer reverb](docs/screenshot-random.png)
 
+## New in 0.25
+
+- **Sends and returns, anywhere**: a **Send** block copies the signal at that point to one of four buses (it carries on, or stops there like an amp's FX send); a **Return** block brings a bus back in anywhere else in the rig, added or in place of the signal. Send from one path of a split and return into the other, or into another amp's power section.
+- **FX loops on the Tube Amp**: right-click it, **Open an FX loop**: it becomes its preamp, then its power amp, with your effects between. Or send the preamp to a bus and return it into another amp's power section.
+- **Tube Amp, cleaner and level-matched**: no mains hum unless you turn Hum up; no more motorboating or idle noise at high gain (the preamp's supply is decoupled as real amps do, and the valve curves are worked in double precision); **Match Input** (on by default) lifts the amp to your guitar's loudness as you play, then holds it.
+- The default rig uses the Tube Amp (a NAM block with no capture picked played the guitar dry).
+
 ## New in 0.23 and 0.24
 
 - **Tube Amp**: a new amp built part by part and solved as a circuit every sample, 4x oversampled. Every preamp valve is a real stage (plate load, cathode resistor and bypass cap, grid current through the source impedance charging the coupling cap, so it blocks and recovers as the real thing does), cathode followers, the amp's actual tone stack, a long-tailed-pair phase inverter, push-pull power valves (fixed or cathode biased) on an output transformer that saturates, driving a speaker's impedance (its resonance and voice coil) with negative feedback that Presence and Depth shape, and a power supply whose rectifier and filter caps sag under every stage's real current.

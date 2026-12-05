@@ -155,6 +155,7 @@ std::vector<float> renderTube (int model, const TubeCircuit& c, const juce::Stri
     TubeAmpBlock a;
     a.set (TubeAmpBlock::pModel, (float) model); a.onChoiceChanged (TubeAmpBlock::pModel);
     a.setCircuit (c);
+    a.set (TubeAmpBlock::pMatchIn, 0.0f);
     applyKnobs (a, knobs);
     a.prepare (fsr, 256);
     juce::AudioBuffer<float> buf (2, 256);

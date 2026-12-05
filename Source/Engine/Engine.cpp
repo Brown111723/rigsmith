@@ -674,6 +674,10 @@ void Engine::prepare (double sr, int block)
     keyBuffer.assign ((size_t) blockSize, 0.0f);
     {
         const juce::ScopedLock sl (lock);
+        buses.prepare (blockSize);
+    }
+    {
+        const juce::ScopedLock sl (lock);
         mods.prepare (sr, blockSize);
     }
     for (auto* v : { &inGain, &outGain, &inPanL, &inPanR, &outPanL, &outPanR, &outWidth })
@@ -789,7 +793,10 @@ void Engine::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, 
             if (modOn && keyed)
                 mods.process (keyBuffer.data(), len, hostPpq >= 0.0 ? hostPpq + off * beatsPerSample : -1.0);
             RigIo::offset = off;
+            ++buses.cycle;
+            RigBuses::current = &buses;
             root->process (view, len);
+            RigBuses::current = nullptr;
             RigKey::data = nullptr;
             RigKey::length = 0;
         }
@@ -1235,6 +1242,8 @@ std::unique_ptr<Node> Engine::createNode (NodeType type) const
         case NodeType::Tuner:     return std::make_unique<TunerBlock>();
         case NodeType::Analyzer:  return std::make_unique<AnalyzerBlock>();
         case NodeType::TubeAmp:   return std::make_unique<TubeAmpBlock>();
+        case NodeType::Send:      return std::make_unique<SendBlock>();
+        case NodeType::Return:    return std::make_unique<ReturnBlock>();
         case NodeType::Synth:     return std::make_unique<SynthBlock>();
         case NodeType::Sampler:   return std::make_unique<SamplerBlock>();
         case NodeType::Plugin: break;
@@ -1971,8 +1980,16 @@ std::unique_ptr<Chain> Engine::buildFactory (int index, juce::StringArray& scene
     if (index <= 0)
     {
         r->nodes.push_back (std::make_unique<GateBlock>());
-        if (pickLibraryFiles (true, 1).isEmpty()) r->nodes.push_back (builtInAmp ("JCM800"));
-        else r->nodes.push_back (std::make_unique<NamBlock>());
+        if (isBass()) r->nodes.push_back (builtInAmp ("SVT"));
+        else
+        {
+            // the Tube Amp (a NAM block with no capture picked yet would play the guitar dry)
+            auto a = std::make_unique<TubeAmpBlock>();
+            const auto& ms = TubeAmpBlock::models();
+            for (int i = 0; i < (int) ms.size(); ++i)
+                if (ms[(size_t) i].name == "Brit 800") { a->set (TubeAmpBlock::pModel, (float) i); a->onChoiceChanged (TubeAmpBlock::pModel); }
+            r->nodes.push_back (std::move (a));
+        }
         r->nodes.push_back (makeCab (! pickLibraryFiles (false, 1).isEmpty()));
         return r;
     }

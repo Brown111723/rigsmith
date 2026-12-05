@@ -302,6 +302,19 @@ namespace
             fp ("Solo boost (mids)", "Lifts a lead without more gain", { { "mid", 5 }, { "midfreq", 1200 }, { "midq", 0.7f } }),
             fp ("Bass guitar", "Lows and growl", { { "low", 3 }, { "lowfreq", 80 }, { "mid", 3 }, { "midfreq", 800 }, { "high", -2 }, { "highfreq", 5000 } }),
         };
+        m[NodeType::Send] = {
+            fp ("Bus 1", "A copy to bus 1; the signal carries on", { { "bus", 0 } }),
+            fp ("Bus 2", "A copy to bus 2; the signal carries on", { { "bus", 1 } }),
+            fp ("FX send (series)", "Bus 1, and the signal stops here: return it elsewhere", { { "bus", 0 }, { "thru", 0 } }),
+            fp ("Amp B feed", "Bus 2 in series: feed another amp's power section", { { "bus", 1 }, { "thru", 0 } }),
+            fp ("Low send", "Bus 3 at -12 dB, for a parallel effect", { { "bus", 2 }, { "level", -12 } }) };
+        m[NodeType::Return] = {
+            fp ("Bus 1 added", "Bus 1 mixed in with the signal here", { { "bus", 0 } }),
+            fp ("FX return (series)", "Bus 1 in place of the signal here", { { "bus", 0 }, { "mode", 1 } }),
+            fp ("Bus 2 added", "Bus 2 mixed in with the signal here", { { "bus", 1 } }),
+            fp ("Into this power amp", "Bus 2 in place of the signal: put it before a power section", { { "bus", 1 }, { "mode", 1 } }),
+            fp ("Parallel blend", "Bus 3 mixed in 6 dB down", { { "bus", 2 }, { "level", -6 } }) };
+
         m[NodeType::Gain] = {
             fp ("-6 dB pad", "Tame a hot block", { { "gain", -6 }, { "pan", 0 } }),
             fp ("-12 dB pad", "Big level drop", { { "gain", -12 }, { "pan", 0 } }),

@@ -439,6 +439,8 @@ int runTubeDebug (int m, float gain, float amp)
     a.set (TubeAmpBlock::pModel, (float) m); a.onChoiceChanged (TubeAmpBlock::pModel);
     a.set (TubeAmpBlock::pGain, gain);
     if (auto mv = juce::SystemStats::getEnvironmentVariable ("TUBE_MASTER", ""); mv.isNotEmpty()) a.set (TubeAmpBlock::pMaster, mv.getFloatValue());
+    for (auto& kv : juce::StringArray::fromTokens (juce::SystemStats::getEnvironmentVariable ("TUBE_SET", ""), ";", ""))
+        if (const int i = a.indexOf (kv.upToFirstOccurrenceOf ("=", false, false).toRawUTF8()); i >= 0) a.set (i, kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
     a.prepare (sr, 128);
     std::printf ("after prepare: %s\n", a.debugState().toRawUTF8());
     juce::AudioBuffer<float> buf (2, 128);
@@ -450,9 +452,116 @@ int runTubeDebug (int m, float gain, float amp)
             buf.setSample (0, i, v); buf.setSample (1, i, v);
         }
         a.process (buf, 128);
-        if (blk % 50 == 0 || blk < 3)
+        if (blk % 25 == 0 || blk < 3)
             std::printf ("blk %d out pk %.3f s0 %.4f s1 %.4f s2 %.4f: %s\n", blk, buf.getMagnitude (0, 0, 128), buf.getSample (0, 0), buf.getSample (0, 1), buf.getSample (0, 2), a.debugState().toRawUTF8());
     }
+    return 0;
+}
+
+/** A recording through the default rig (gate, Tube Amp, cabinet) with the amp set to a model. */
+int runRigRender (const juce::File& in, const juce::File& out, int m, int preamp)
+{
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (in));
+    if (rd == nullptr) return 1;
+    const double sr = rd->sampleRate;
+    juce::AudioBuffer<float> buf (2, (int) rd->lengthInSamples);
+    rd->read (&buf, 0, (int) rd->lengthInSamples, 0, true, true);
+    Engine e;
+    e.prepare (sr, 256);
+    e.loadDefaultRig();
+    for (auto& n : e.getRoot().nodes)
+        if (auto* a = dynamic_cast<TubeAmpBlock*> (n.get()))
+        {
+            a->set (TubeAmpBlock::pModel, (float) m); a->onChoiceChanged (TubeAmpBlock::pModel);
+            if (preamp >= 0) { a->set (TubeAmpBlock::pPreamp, (float) preamp); a->onChoiceChanged (TubeAmpBlock::pPreamp); }
+        }
+    e.prepare (sr, 256);
+    juce::MidiBuffer midi;
+    // play it twice: the first pass is where Match Input learns (as it would the first time you play)
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        juce::AudioBuffer<float> work (buf);
+        for (int pos = 0; pos < work.getNumSamples(); pos += 256)
+        {
+            const int k = juce::jmin (256, work.getNumSamples() - pos);
+            float* p[2] = { work.getWritePointer (0, pos), work.getWritePointer (1, pos) };
+            juce::AudioBuffer<float> v (p, 2, k);
+            e.process (v, midi);
+        }
+        if (pass == 1) buf = work;
+    }
+    out.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::OutputStream> os (out.createOutputStream());
+    auto w = wav.createWriterFor (os, juce::AudioFormatWriterOptions().withSampleRate (sr).withNumChannels (2).withBitsPerSample (24));
+    if (w == nullptr) return 1;
+    w->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
+    std::printf ("%s: rms %.1f dB\n", out.getFileName().toRawUTF8(), juce::Decibels::gainToDecibels (buf.getRMSLevel (0, 0, buf.getNumSamples())));
+    return 0;
+}
+
+/** A recording through a Tube Amp model (its defaults), to a new file. */
+int runTubeRender (const juce::File& in, const juce::File& out, int m, int preamp)
+{
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (in));
+    if (rd == nullptr) { std::printf ("can't read %s\n", in.getFullPathName().toRawUTF8()); return 1; }
+    const double sr = rd->sampleRate;
+    juce::AudioBuffer<float> buf (2, (int) rd->lengthInSamples);
+    rd->read (&buf, 0, (int) rd->lengthInSamples, 0, true, true);
+    TubeAmpBlock a;
+    a.set (TubeAmpBlock::pModel, (float) m); a.onChoiceChanged (TubeAmpBlock::pModel);
+    if (preamp >= 0) { a.set (TubeAmpBlock::pPreamp, (float) preamp); a.onChoiceChanged (TubeAmpBlock::pPreamp); }
+    for (auto& kv : juce::StringArray::fromTokens (juce::SystemStats::getEnvironmentVariable ("TUBE_SET", ""), ";", ""))
+        if (const int i = a.indexOf (kv.upToFirstOccurrenceOf ("=", false, false).toRawUTF8()); i >= 0) a.set (i, kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
+    a.prepare (sr, 256);
+    for (int pos = 0; pos < buf.getNumSamples(); pos += 256)
+    {
+        const int k = juce::jmin (256, buf.getNumSamples() - pos);
+        float* p[2] = { buf.getWritePointer (0, pos), buf.getWritePointer (1, pos) };
+        juce::AudioBuffer<float> v (p, 2, k);
+        a.process (v, k);
+    }
+    out.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::OutputStream> os (out.createOutputStream());
+    auto w = wav.createWriterFor (os, juce::AudioFormatWriterOptions().withSampleRate (sr).withNumChannels (2).withBitsPerSample (24));
+    if (w == nullptr) return 1;
+    w->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
+    std::printf ("%s: rms %.1f dB, learned +%.1f dB\n", out.getFileName().toRawUTF8(), juce::Decibels::gainToDecibels (buf.getRMSLevel (0, 0, buf.getNumSamples())), a.get (TubeAmpBlock::pLearned));
+    return 0;
+}
+
+/** Aliasing: a high sine through the amp, flat out; what lands between its harmonics. */
+int runTubeAlias (int m, float hz)
+{
+    const double sr = 48000.0;
+    TubeAmpBlock a;
+    a.set (TubeAmpBlock::pModel, (float) m); a.onChoiceChanged (TubeAmpBlock::pModel);
+    a.set (TubeAmpBlock::pGain, 8.0f);
+    a.prepare (sr, 128);
+    juce::AudioBuffer<float> buf (2, 128);
+    const int N = 32768, blocks = (int) sr / 128 + N / 128 + 1;
+    std::vector<float> out;
+    for (int b = 0; b < blocks; ++b)
+    {
+        for (int i = 0; i < 128; ++i) { const float v = 0.3f * (float) std::sin (juce::MathConstants<double>::twoPi * hz * (b * 128 + i) / sr); buf.setSample (0, i, v); buf.setSample (1, i, v); }
+        a.process (buf, 128);
+        for (int i = 0; i < 128; ++i) out.push_back (buf.getSample (0, i));
+    }
+    juce::dsp::FFT fft (15);
+    std::vector<float> d (2 * N);
+    for (int i = 0; i < N; ++i) d[(size_t) i] = out[out.size() - N + (size_t) i] * (float) (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / N));
+    fft.performFrequencyOnlyForwardTransform (d.data());
+    double h = 0, o = 0;
+    for (int k = 2; k < N / 2; ++k)
+    {
+        const double f = k * sr / N, r = std::fmod (f / hz, 1.0);
+        const bool harm = (r < 0.02 || r > 0.98) || f < 20.0;
+        (harm ? h : o) += (double) d[(size_t) k] * d[(size_t) k];
+    }
+    std::printf ("%s %.0f Hz: aliasing %.1f dB below the harmonics\n", TubeAmpBlock::models()[(size_t) m].name.toRawUTF8(), hz, 10.0 * std::log10 (h / (o + 1e-30)));
     return 0;
 }
 
@@ -779,7 +888,8 @@ int auditKnobs (bool verbose)
             for (int k : s.panel)
             {
                 if (k == modelParam) continue;
-                if (t == NodeType::TubeAmp && (k == TubeAmpBlock::pModel || k == TubeAmpBlock::pPage)) continue;
+                if (t == NodeType::TubeAmp && (k == TubeAmpBlock::pModel || k == TubeAmpBlock::pPage || k == TubeAmpBlock::pMatchIn)) continue;
+                if (t == NodeType::Send || t == NodeType::Return) continue;   // routing: tested in the engine tests
                 // what can't be heard from one block alone: a key from elsewhere, an auto-off that waits for the pedal to stop
                 const auto id = probe->getSpecs()[(size_t) k].id;
                 if ((t == NodeType::Gate && (id == "key" || id == "view" || id == "listen")) || (t == NodeType::Wah && id == "auto")) continue;
