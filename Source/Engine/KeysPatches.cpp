@@ -164,7 +164,7 @@ const std::vector<KeysPatch>& patches()
               auto& s = add<SynthBlock> (*c, e, NodeType::Synth);
               s.loadBankSample ("Textures/Gong Cloud", 0); setP (s, "auni", 1.0f);
               s.loadBankSample ("Textures/Cymbal Wash", 1); setP (s, "blvl", 35.0f); setP (s, "buni", 1.0f);
-              setChoice (s, "ftype", "Off");
+              setChoice (s, "ftype", "Off"); setP (s, "level", 0.0f);
               setP (s, "attack", 600.0f); setP (s, "sustain", 100.0f); setP (s, "release", 3000.0f);
               auto& m = fx (*c, e, NodeType::Motion); setChoice (m, "pattern", "Swell"); setChoice (m, "rate", "1/8"); setP (m, "depth", 60.0f); setP (m, "filter", 40.0f); setP (m, "smooth", 80.0f);
               reverb (*c, e, "Hall", 6.0f, 36.0f);
@@ -177,9 +177,9 @@ const std::vector<KeysPatch>& patches()
               s.loadBankSample ("Scoring/Reese Growl", 0); setP (s, "auni", 1.0f);
               setChoice (s, "ftype", "LP 24"); setP (s, "cutoff", 1500.0f); setP (s, "res", 30.0f); setP (s, "fenv", 25.0f);
               setP (s, "attack", 8.0f); setP (s, "sustain", 100.0f); setP (s, "release", 300.0f);
-              setChoice (s, "vmode", "Mono"); setP (s, "glide", 40.0f);
+              setChoice (s, "vmode", "Mono"); setP (s, "glide", 40.0f); setP (s, "level", 0.0f);
               fx (*c, e, NodeType::Distortion);
-              auto& pu = fx (*c, e, NodeType::Punish); setP (pu, "amount", 55.0f); setP (pu, "drive", 60.0f); setP (pu, "tone", 35.0f);
+              auto& pu = fx (*c, e, NodeType::Punish); setP (pu, "amount", 55.0f); setP (pu, "drive", 60.0f); setP (pu, "tone", 35.0f); setP (pu, "out", 6.0f);
               return c;
           } },
         { "Tension Gate", "Scoring", [] (Engine& e)
@@ -207,11 +207,13 @@ const std::vector<KeysPatch>& patches()
           } },
         { "Metal Ostinato", "Scoring", [] (Engine& e)
           {
+              // a metal hit over ringing bells, pulsed by Motion into a gallop
               auto c = std::make_unique<Chain>();
               auto& s = add<SynthBlock> (*c, e, NodeType::Synth);
               s.loadBankSample ("Scoring/Metal Pluck", 0); setP (s, "auni", 1.0f);
+              s.loadBankSample ("Textures/Glass Bells", 1); setP (s, "blvl", 60.0f); setP (s, "buni", 1.0f); setP (s, "bsemi", -12.0f);
               setChoice (s, "ftype", "Off");
-              setP (s, "attack", 1.0f); setP (s, "decay", 1200.0f); setP (s, "sustain", 0.0f); setP (s, "release", 500.0f);
+              setP (s, "attack", 1.0f); setP (s, "decay", 1200.0f); setP (s, "sustain", 70.0f); setP (s, "release", 700.0f);
               auto& m = fx (*c, e, NodeType::Motion); setChoice (m, "pattern", "Gallop"); setChoice (m, "rate", "1/16"); setP (m, "depth", 70.0f); setP (m, "pan", 50.0f);
               delay (*c, e, "Ping-Pong", 250.0f, 35.0f, 22.0f);
               reverb (*c, e, "Hall", 2.6f, 20.0f);
