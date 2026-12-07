@@ -1,6 +1,7 @@
 #include "Synth.h"
 #include "Dsp.h"
 #include "RigFonts.h"
+#include <juce_dsp/juce_dsp.h>
 #include <map>
 #include <mutex>
 
@@ -503,6 +504,9 @@ void NoteBlock::noteOff (int note) noexcept
         v.amp.stop();
         v.mod.stop();
     };
+    // voices left held from before the voice mode changed (poly -> mono while keys were down): let them go too
+    for (size_t i = mode != 0 ? 1 : 0; i < voices.size(); ++i)
+        if (voices[i].note == note && voices[i].held) release (voices[i]);
     if (mode != 0)
     {
         monoStack.erase (std::remove (monoStack.begin(), monoStack.end(), note), monoStack.end());
@@ -520,14 +524,18 @@ void NoteBlock::noteOff (int note) noexcept
         release (v);
         return;
     }
-    for (auto& v : voices)
-        if (v.note == note && v.held) release (v);
 }
 
 void NoteBlock::processImpl (juce::AudioBuffer<float>& buffer, int n) noexcept
 {
     if ((int) mixL.size() < n) return;   // never more than prepared
     beginChunk();
+    if (! holdsThroughNoteOff())
+    {
+        // a voice let go while it was a one-shot, still sounding now it isn't (the dice turned it into a loop): release it
+        for (auto& v : voices)
+            if (v.active() && ! v.held && ! v.sustained && v.amp.stage != keys::Env::Release) { v.amp.stop(); v.mod.stop(); }
+    }
     const double sr = sampleRate;
     for (auto& v : voices)
     {
@@ -1389,6 +1397,139 @@ bool SynthBlock::loadBankSample (const juce::String& ref, int o)
     return true;
 }
 
+std::shared_ptr<const SamplerBlock::Sample> SynthBlock::paulstretch (const SamplerBlock::Sample& in, float factor, float windowSeconds, int seed)
+{
+    // Paul Nasca's extreme time stretch: overlapping windows of the sound, each one's spectrum kept and its
+    // phases thrown to the wind, laid down far closer together than they were read
+    factor = juce::jlimit (1.0f, 64.0f, factor);
+    const double sr = in.rate;
+    int order = 8;
+    while ((1 << order) < (int) (sr * juce::jlimit (0.02f, 2.0f, windowSeconds)) && order < 17) ++order;
+    const int W = 1 << order, half = W / 2;
+    const int inLen = in.data.getNumSamples();
+    if (inLen < 64) return nullptr;
+    const int outLen = (int) juce::jmin ((double) inLen * factor + W, sr * 120.0);
+    auto out = std::make_shared<SamplerBlock::Sample>();
+    out->name = in.name + " (stretched " + juce::String (factor, factor < 10.0f ? 1 : 0) + "x)";
+    out->rate = sr;
+    out->data.setSize (2, outLen);
+    out->data.clear();
+    juce::dsp::FFT fft (order);
+    std::vector<float> win ((size_t) W), buf ((size_t) W * 2);
+    for (int i = 0; i < W; ++i) win[(size_t) i] = (float) std::pow (1.0 - std::pow ((double) (i - half) / half, 2.0), 1.25);   // Paulstretch's window
+    juce::Random rng (seed);
+    const double inHop = (double) half / factor;
+    double readPos = 0.0;
+    std::vector<float> phases ((size_t) half + 1);
+    for (int at = 0; at + W <= outLen; at += half)
+    {
+        for (auto& ph : phases) ph = rng.nextFloat() * juce::MathConstants<float>::twoPi;   // the same phases for both sides: the image holds
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            const float* x = in.data.getReadPointer (ch);
+            std::fill (buf.begin(), buf.end(), 0.0f);
+            const int start = (int) readPos;
+            for (int i = 0; i < W; ++i)
+            {
+                const int k = start + i;
+                buf[(size_t) i] = (k < inLen ? x[k] : 0.0f) * win[(size_t) i];
+            }
+            fft.performRealOnlyForwardTransform (buf.data(), true);
+            for (int b = 0; b <= half; ++b)
+            {
+                const float re = buf[(size_t) (2 * b)], im = buf[(size_t) (2 * b + 1)];
+                const float mag = std::sqrt (re * re + im * im);
+                buf[(size_t) (2 * b)] = mag * std::cos (phases[(size_t) b]);
+                buf[(size_t) (2 * b + 1)] = mag * std::sin (phases[(size_t) b]);
+            }
+            fft.performRealOnlyInverseTransform (buf.data());
+            auto* o = out->data.getWritePointer (ch);
+            for (int i = 0; i < W && at + i < outLen; ++i) o[at + i] += buf[(size_t) i] * win[(size_t) i];
+        }
+        readPos += inHop;
+        if (readPos >= inLen) break;
+    }
+    // level it to the original's peak, a short fade at each end
+    const float pk = out->data.getMagnitude (0, outLen), inPk = juce::jmax (1.0e-4f, in.data.getMagnitude (0, inLen));
+    if (pk > 1.0e-6f) out->data.applyGain (juce::jmin (0.95f, inPk) / pk);
+    const int fade = juce::jmin (outLen / 8, (int) (sr * 0.05));
+    for (int ch = 0; ch < 2; ++ch) { out->data.applyGainRamp (ch, 0, fade, 0.0f, 1.0f); out->data.applyGainRamp (ch, outLen - fade, fade, 1.0f, 0.0f); }
+    return finishSample (out);
+}
+
+bool SynthBlock::stretchSample (int o, float factor, float windowSeconds)
+{
+    o = juce::jlimit (0, 1, o);
+    // stretch from the original sound, not from an earlier stretch of it
+    auto ref = smpRef[(size_t) o];
+    float oldFactor = 1.0f, oldWin = 0.25f;
+    if (ref.startsWith ("stretch:"))
+    {
+        const auto head = ref.fromFirstOccurrenceOf ("stretch:", false, false).upToFirstOccurrenceOf ("|", false, false);
+        oldFactor = head.upToFirstOccurrenceOf (",", false, false).getFloatValue();
+        oldWin = head.fromFirstOccurrenceOf (",", false, false).getFloatValue();
+        ref = ref.fromFirstOccurrenceOf ("|", false, false);
+    }
+    juce::ignoreUnused (oldFactor, oldWin);
+    // the original: a bank sound, a file, or a factory sample (its index)
+    std::shared_ptr<const SamplerBlock::Sample> src;
+    if (ref.startsWith ("bank:"))
+    {
+        if (const auto* e = keys::findBank (ref.substring (5)); e != nullptr && e->sample)
+        {
+            juce::FlacAudioFormat flac;
+            std::unique_ptr<juce::AudioFormatReader> r (flac.createReaderFor (new juce::MemoryInputStream (e->data, e->size, false), true));
+            if (r != nullptr) src = readSample (*r, e->name, (int) r->lengthInSamples);
+        }
+    }
+    else if (ref.startsWith ("factory:"))
+    {
+        const int idx = ref.substring (8).getIntValue();
+        if (juce::isPositiveAndBelow (idx, (int) SamplerBlock::factory().size())) src = SamplerBlock::factory()[(size_t) idx];
+    }
+    else if (ref.isNotEmpty() && juce::File (ref).existsAsFile())
+    {
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (juce::File (ref)));
+        if (r != nullptr) src = readSample (*r, juce::File (ref).getFileNameWithoutExtension(), (int) (r->sampleRate * 90.0));
+    }
+    else if (ref.isEmpty())
+    {
+        // a factory sample on the oscillator now
+        const int idx = getChoice (oscParam (o, oSrc));
+        if (juce::isPositiveAndBelow (idx, (int) SamplerBlock::factory().size())) { src = SamplerBlock::factory()[(size_t) idx]; ref = "factory:" + juce::String (idx); }
+    }
+    if (src == nullptr) return false;
+    const float root = getBase (oscParam (o, oRoot));
+    if (factor <= 1.001f)
+    {
+        // back to the original
+        keepSmp.push_back (src);
+        smpLoaded[(size_t) o].store (src.get());
+        smpRef[(size_t) o] = ref.startsWith ("factory:") ? juce::String() : ref;
+        if (ref.startsWith ("factory:")) set (oscParam (o, oSrc), (float) ref.substring (8).getIntValue());
+        else set (oscParam (o, oSrc), (float) SamplerBlock::factory().size());
+        return true;
+    }
+    auto st = paulstretch (*src, factor, windowSeconds, (int) (factor * 100.0f));
+    if (st == nullptr) return false;
+    keepSmp.push_back (st);
+    smpLoaded[(size_t) o].store (st.get());
+    smpRef[(size_t) o] = "stretch:" + juce::String (factor, 2) + "," + juce::String (windowSeconds, 3) + "|" + ref;
+    set (oscParam (o, oSrc), (float) SamplerBlock::factory().size());
+    set (oscParam (o, oRoot), root);
+    set (oscParam (o, oType), 1.0f);
+    return true;
+}
+
+float SynthBlock::sampleStretch (int o) const
+{
+    const auto& ref = smpRef[(size_t) juce::jlimit (0, 1, o)];
+    if (! ref.startsWith ("stretch:")) return 1.0f;
+    return ref.fromFirstOccurrenceOf ("stretch:", false, false).upToFirstOccurrenceOf (",", false, false).getFloatValue();
+}
+
 juce::ValueTree SynthBlock::toState() const
 {
     auto v = Block::toState();
@@ -1422,7 +1563,18 @@ void SynthBlock::fromState (const juce::ValueTree& v)
         }
         if (const auto ref = v.getProperty (o == 0 ? "sampleA" : "sampleB").toString(); ref.isNotEmpty())
         {
-            if (ref.startsWith ("bank:")) loadBankSample (ref.substring (5), o);
+            if (ref.startsWith ("stretch:"))
+            {
+                // a stretched sound: the original again, then the same stretch
+                const auto head = ref.fromFirstOccurrenceOf ("stretch:", false, false).upToFirstOccurrenceOf ("|", false, false);
+                const auto base = ref.fromFirstOccurrenceOf ("|", false, false);
+                if (base.startsWith ("bank:")) loadBankSample (base.substring (5), o);
+                else if (base.startsWith ("factory:")) { smpRef[(size_t) o] = {}; set (oscParam (o, oSrc), (float) base.substring (8).getIntValue()); }
+                else if (juce::File (base).existsAsFile()) loadSample (juce::File (base), o, err);
+                if (base.startsWith ("factory:")) smpRef[(size_t) o] = {};
+                stretchSample (o, head.upToFirstOccurrenceOf (",", false, false).getFloatValue(), head.fromFirstOccurrenceOf (",", false, false).getFloatValue());
+            }
+            else if (ref.startsWith ("bank:")) loadBankSample (ref.substring (5), o);
             else if (juce::File (ref).existsAsFile()) loadSample (juce::File (ref), o, err);
         }
     }

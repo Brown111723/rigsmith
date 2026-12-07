@@ -294,6 +294,15 @@ public:
     // the sample side of an oscillator
     bool loadSample (const juce::File&, int osc, juce::String& error);
     bool loadBankSample (const juce::String& ref, int osc);
+    /** Paulstretch: the oscillator's sample (whatever it is now) stretched `factor` times without changing its
+        pitch: a smear of its sound into a slowly moving texture or pad. window: the analysis window in seconds
+        (short = grainy and clear, long = smooth and washed). It becomes the oscillator's sample (and is
+        rebuilt when the sound is loaded again). Message thread; a second or two for a long sample. */
+    bool stretchSample (int osc, float factor, float windowSeconds = 0.25f);
+    /** The stretch on an oscillator's sample (1 = none). */
+    float sampleStretch (int osc) const;
+    /** Any sample (renders on the calling thread). */
+    static std::shared_ptr<const SamplerBlock::Sample> paulstretch (const SamplerBlock::Sample&, float factor, float windowSeconds, int seed = 1);
     juce::String sampleRef (int osc) const { return smpRef[(size_t) juce::jlimit (0, 1, osc)]; }
     const SamplerBlock::Sample* sampleFor (int osc) const noexcept;
     /** Where the newest voice is in an oscillator's sample (0..1), for the display; -1 = none. */

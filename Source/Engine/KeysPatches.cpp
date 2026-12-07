@@ -121,6 +121,125 @@ const std::vector<KeysPatch>& patches()
               setChoice (s, "vmode", "Mono"); setP (s, "glide", 0.0f);
               return c;
           } },
+        // scoring: big, dark and driven (the hybrid-cinematic palette), built on the banks' Scoring and Textures sounds
+        { "Industrial Pulse", "Scoring", [] (Engine& e)
+          {
+              auto c = std::make_unique<Chain>();
+              auto& s = add<SynthBlock> (*c, e, NodeType::Synth);
+              s.loadBankSample ("Scoring/Dark Pulse", 0); setP (s, "auni", 1.0f);
+              s.loadBankSample ("Scoring/Industrial Bass", 1); setP (s, "blvl", 45.0f); setP (s, "buni", 1.0f);
+              setChoice (s, "ftype", "LP 24"); setP (s, "cutoff", 2400.0f); setP (s, "res", 22.0f); setP (s, "fenv", 30.0f); setP (s, "mdec", 220.0f); setP (s, "msus", 0.0f);
+              setP (s, "attack", 2.0f); setP (s, "sustain", 90.0f); setP (s, "release", 140.0f);
+              auto& m = fx (*c, e, NodeType::Motion); setChoice (m, "pattern", "Pulse 16ths"); setChoice (m, "rate", "1/16"); setP (m, "filter", 55.0f); setP (m, "pan", 25.0f);
+              auto& pu = fx (*c, e, NodeType::Punish); setP (pu, "amount", 45.0f); setP (pu, "drive", 50.0f);
+              reverb (*c, e, "Room", 1.4f, 14.0f);
+              return c;
+          } },
+        { "Brass Blast", "Scoring", [] (Engine& e)
+          {
+              auto c = std::make_unique<Chain>();
+              auto& s = add<SynthBlock> (*c, e, NodeType::Synth);
+              s.loadBankSample ("Scoring/Brass Blast", 0); setP (s, "auni", 1.0f);
+              s.loadBankSample ("Brass/Trombone Growl", 1); setP (s, "blvl", 70.0f); setP (s, "buni", 1.0f);
+              setChoice (s, "ftype", "Off");
+              setP (s, "attack", 4.0f); setP (s, "sustain", 85.0f); setP (s, "release", 420.0f);
+              auto& pu = fx (*c, e, NodeType::Punish); setP (pu, "amount", 40.0f); setP (pu, "drive", 45.0f); setP (pu, "tone", 55.0f);
+              reverb (*c, e, "Hall", 3.4f, 24.0f);
+              return c;
+          } },
+        { "Frozen Strings", "Scoring", [] (Engine& e)
+          {
+              auto c = std::make_unique<Chain>();
+              auto& s = add<SynthBlock> (*c, e, NodeType::Synth);
+              s.loadBankSample ("Textures/Frozen Cellos", 0); setP (s, "auni", 1.0f);
+              s.loadBankSample ("Textures/Low Strings Drone", 1); setP (s, "blvl", 40.0f); setP (s, "buni", 1.0f);
+              setChoice (s, "ftype", "LP 12"); setP (s, "cutoff", 5200.0f);
+              setP (s, "attack", 900.0f); setP (s, "sustain", 100.0f); setP (s, "release", 2400.0f);
+              reverb (*c, e, "Hall", 5.0f, 34.0f);
+              return c;
+          } },
+        { "Gong Cloud", "Scoring", [] (Engine& e)
+          {
+              auto c = std::make_unique<Chain>();
+              auto& s = add<SynthBlock> (*c, e, NodeType::Synth);
+              s.loadBankSample ("Textures/Gong Cloud", 0); setP (s, "auni", 1.0f);
+              s.loadBankSample ("Textures/Cymbal Wash", 1); setP (s, "blvl", 35.0f); setP (s, "buni", 1.0f);
+              setChoice (s, "ftype", "Off");
+              setP (s, "attack", 600.0f); setP (s, "sustain", 100.0f); setP (s, "release", 3000.0f);
+              auto& m = fx (*c, e, NodeType::Motion); setChoice (m, "pattern", "Swell"); setChoice (m, "rate", "1/8"); setP (m, "depth", 60.0f); setP (m, "filter", 40.0f); setP (m, "smooth", 80.0f);
+              reverb (*c, e, "Hall", 6.0f, 36.0f);
+              return c;
+          } },
+        { "Reese Menace", "Scoring", [] (Engine& e)
+          {
+              auto c = std::make_unique<Chain>();
+              auto& s = add<SynthBlock> (*c, e, NodeType::Synth);
+              s.loadBankSample ("Scoring/Reese Growl", 0); setP (s, "auni", 1.0f);
+              setChoice (s, "ftype", "LP 24"); setP (s, "cutoff", 1500.0f); setP (s, "res", 30.0f); setP (s, "fenv", 25.0f);
+              setP (s, "attack", 8.0f); setP (s, "sustain", 100.0f); setP (s, "release", 300.0f);
+              setChoice (s, "vmode", "Mono"); setP (s, "glide", 40.0f);
+              fx (*c, e, NodeType::Distortion);
+              auto& pu = fx (*c, e, NodeType::Punish); setP (pu, "amount", 55.0f); setP (pu, "drive", 60.0f); setP (pu, "tone", 35.0f);
+              return c;
+          } },
+        { "Tension Gate", "Scoring", [] (Engine& e)
+          {
+              auto c = std::make_unique<Chain>();
+              auto& s = add<SynthBlock> (*c, e, NodeType::Synth);
+              s.loadBankSample ("Scoring/Tension Pad", 0); setP (s, "auni", 1.0f);
+              setChoice (s, "ftype", "LP 12"); setP (s, "cutoff", 4200.0f);
+              setP (s, "attack", 250.0f); setP (s, "sustain", 100.0f); setP (s, "release", 1200.0f);
+              auto& m = fx (*c, e, NodeType::Motion); setChoice (m, "pattern", "Trance Gate"); setChoice (m, "rate", "1/16"); setP (m, "depth", 85.0f); setP (m, "filter", 35.0f); setP (m, "pan", 40.0f);
+              delay (*c, e, "Ping-Pong", 375.0f, 30.0f, 18.0f);
+              reverb (*c, e, "Hall", 3.0f, 22.0f);
+              return c;
+          } },
+        { "Dark Voices", "Scoring", [] (Engine& e)
+          {
+              auto c = std::make_unique<Chain>();
+              auto& s = add<SynthBlock> (*c, e, NodeType::Synth);
+              s.loadBankSample ("Scoring/Dark Voices", 0); setP (s, "auni", 1.0f);
+              s.loadBankSample ("Textures/Organ Smear", 1); setP (s, "blvl", 30.0f); setP (s, "buni", 1.0f);
+              setChoice (s, "ftype", "Off");
+              setP (s, "attack", 700.0f); setP (s, "sustain", 100.0f); setP (s, "release", 2000.0f);
+              reverb (*c, e, "Hall", 5.5f, 34.0f);
+              return c;
+          } },
+        { "Metal Ostinato", "Scoring", [] (Engine& e)
+          {
+              auto c = std::make_unique<Chain>();
+              auto& s = add<SynthBlock> (*c, e, NodeType::Synth);
+              s.loadBankSample ("Scoring/Metal Pluck", 0); setP (s, "auni", 1.0f);
+              setChoice (s, "ftype", "Off");
+              setP (s, "attack", 1.0f); setP (s, "decay", 1200.0f); setP (s, "sustain", 0.0f); setP (s, "release", 500.0f);
+              auto& m = fx (*c, e, NodeType::Motion); setChoice (m, "pattern", "Gallop"); setChoice (m, "rate", "1/16"); setP (m, "depth", 70.0f); setP (m, "pan", 50.0f);
+              delay (*c, e, "Ping-Pong", 250.0f, 35.0f, 22.0f);
+              reverb (*c, e, "Hall", 2.6f, 20.0f);
+              return c;
+          } },
+        { "Sub Impact", "Scoring", [] (Engine& e)
+          {
+              auto c = std::make_unique<Chain>();
+              auto& s = add<SynthBlock> (*c, e, NodeType::Synth);
+              s.loadBankSample ("Scoring/Sub Boom", 0); setP (s, "auni", 1.0f); setChoice (s, "asmode", "One-shot");
+              s.loadBankSample ("Percussion/Big Drum", 1); setP (s, "blvl", 60.0f); setP (s, "buni", 1.0f);
+              setChoice (s, "ftype", "Off");
+              setP (s, "attack", 1.0f); setP (s, "sustain", 100.0f); setP (s, "release", 1500.0f);
+              auto& pu = fx (*c, e, NodeType::Punish); setP (pu, "amount", 50.0f);
+              reverb (*c, e, "Hall", 4.0f, 24.0f);
+              return c;
+          } },
+        { "Organ of Doom", "Scoring", [] (Engine& e)
+          {
+              auto c = std::make_unique<Chain>();
+              auto& s = add<SynthBlock> (*c, e, NodeType::Synth);
+              s.loadBankSample ("Keys/Organ", 0); setP (s, "auni", 1.0f);
+              s.loadBankSample ("Keys/Organ Pedal", 1); setP (s, "blvl", 55.0f); setP (s, "buni", 1.0f); setP (s, "bsemi", -12.0f);
+              setChoice (s, "ftype", "Off");
+              setP (s, "attack", 30.0f); setP (s, "sustain", 100.0f); setP (s, "release", 1500.0f);
+              reverb (*c, e, "Hall", 6.0f, 32.0f);
+              return c;
+          } },
         { "Init Synth", "Synth", [] (Engine& e)
           {
               auto c = std::make_unique<Chain>();

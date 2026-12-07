@@ -389,6 +389,166 @@ void BoostBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
 }
 
 //==============================================================================
+// Punish
+//==============================================================================
+PunishBlock::PunishBlock()
+    : Block (NodeType::Punish, {
+        P ("amount", "Amount", 0.0f, 100.0f, 50.0f, "%").rand (25.0f, 90.0f),
+        P ("drive", "Drive", 0.0f, 100.0f, 50.0f, "%").rand (20.0f, 80.0f),
+        P ("tone", "Tone", 0.0f, 100.0f, 50.0f, "%").rand (25.0f, 75.0f),
+        P ("out", "Output", -18.0f, 6.0f, 0.0f, "dB").fixed() })
+{
+}
+
+float PunishBlock::shape (float x) const
+{
+    const float a = get (pAmount) * 0.01f, d = 1.0f + get (pDrive) * 0.06f;
+    return x + std::tanh (x * d * 2.0f) * 0.35f * a * 0.8f;
+}
+
+void PunishBlock::prepareImpl (double, int) { env = 0; lp[0] = lp[1] = hp[0] = hp[1] = 0; }
+
+void PunishBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
+{
+    const float amt = get (pAmount) * 0.01f, drv = 1.0f + get (pDrive) * 0.06f, tone = get (pTone) * 0.01f, out = dbToGain (get (pOut));
+    const float sr = (float) sampleRate;
+    const float att = std::exp (-1.0f / (0.0008f * sr)), rel = std::exp (-1.0f / (0.09f * sr));
+    const float lpA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * juce::jmin (900.0f * std::pow (15.0f, tone), sr * 0.45f) / sr);
+    const float hpA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 40.0f / sr);
+    auto* l = b.getWritePointer (0);
+    auto* r = b.getWritePointer (1);
+    for (int i = 0; i < n; ++i)
+    {
+        const float lvl = juce::jmax (std::abs (l[i]), std::abs (r[i]));
+        env = lvl > env ? lvl + att * (env - lvl) : lvl + rel * (env - lvl);
+        const float g = env > 0.1f ? std::pow (0.1f / env, 0.75f) : 1.0f;
+        float* io[2] { l + i, r + i };
+        for (int c = 0; c < 2; ++c)
+        {
+            const float x = *io[c];
+            float y = std::tanh (x * g * drv * 2.0f) * 0.35f;
+            lp[c] += lpA * (y - lp[c]);
+            hp[c] += hpA * (lp[c] - hp[c]);
+            y = lp[c] - hp[c];
+            // the sound itself leans into a soft clip as it gets heavier
+            const float sat = 1.0f + amt * 1.5f;
+            const float dry = std::tanh (x * sat) / sat * (1.0f + amt * 0.5f);
+            *io[c] = (dry + y * amt * 0.8f) * out;
+        }
+    }
+}
+
+//==============================================================================
+// Motion
+//==============================================================================
+namespace
+{
+/** Sixteen steps (0..1 level), and whether a pattern also pans (alternating) and opens the filter on its hits. */
+struct MotionPattern { const char* name; float steps[16]; };
+const MotionPattern motionPatterns[] {
+    { "Pulse 8ths",     { 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0 } },
+    { "Pulse 16ths",    { 1, .55f, .8f, .55f, 1, .55f, .8f, .55f, 1, .55f, .8f, .55f, 1, .55f, .8f, .55f } },
+    { "Trance Gate",    { 1, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1 } },
+    { "Dotted",         { 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0 } },
+    { "Offbeat",        { 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0 } },
+    { "Gallop",         { 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1 } },
+    { "Stutter",        { 1, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1, 1, 0, 1, 0, 1 } },
+    { "Heartbeat",      { 1, 0, .6f, 0, 0, 0, 0, 0, 1, 0, .6f, 0, 0, 0, 0, 0 } },
+    { "Swell",          { .1f, .2f, .3f, .4f, .5f, .6f, .7f, .8f, .9f, 1, 1, 1, .9f, .7f, .4f, .2f } },
+    { "Ramp Down",      { 1, .9f, .8f, .7f, 1, .9f, .8f, .7f, 1, .9f, .8f, .7f, 1, .9f, .8f, .7f } },
+    { "Broken",         { 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 0 } },
+    { "Machine",        { 1, .3f, 1, .3f, 1, 1, .3f, 1, .3f, 1, .3f, 1, 1, .3f, 1, .3f } },
+    { "Triplet Feel",   { 1, 0, .7f, 1, 0, .7f, 1, 0, .7f, 1, 0, .7f, 1, 0, .7f, 0 } },
+    { "Sparse",         { 1, 0, 0, 0, 0, 0, 0, 0, .7f, 0, 0, 0, 0, 0, 0, 0 } } };
+}
+
+const juce::StringArray& MotionBlock::patternNames()
+{
+    static const juce::StringArray n = []
+    {
+        juce::StringArray a;
+        for (auto& p : motionPatterns) a.add (p.name);
+        return a;
+    }();
+    return n;
+}
+
+MotionBlock::MotionBlock()
+    : Block (NodeType::Motion, [] {
+        auto pat = P ("pattern", "Pattern", 0.0f, (float) patternNames().size() - 1.0f, 0.0f);
+        pat.choices = patternNames();
+        auto rate = P ("rate", "Rate", 0.0f, 4.0f, 2.0f);
+        rate.choices = { "1/32", "1/16T", "1/16", "1/8T", "1/8" };
+        return std::vector<ParamSpec> {
+            pat, rate,
+            P ("depth", "Depth", 0.0f, 100.0f, 100.0f, "%").rand (50.0f, 100.0f),
+            P ("smooth", "Smooth", 0.0f, 100.0f, 15.0f, "%").rand (0.0f, 60.0f),
+            P ("pan", "Pan", 0.0f, 100.0f, 0.0f, "%").rand (0.0f, 80.0f),
+            P ("filter", "Filter", 0.0f, 100.0f, 0.0f, "%").rand (0.0f, 80.0f),
+            P ("swing", "Swing", 0.0f, 60.0f, 0.0f, "%").rand (0.0f, 30.0f),
+            P ("mix", "Mix", 0.0f, 100.0f, 100.0f, "%").fixed() };
+    }())
+{
+}
+
+void MotionBlock::prepareImpl (double, int) { phase = 0.0; level = 1.0f; panNow = 0.0f; ic1[0] = ic1[1] = ic2[0] = ic2[1] = 0.0f; }
+
+void MotionBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
+{
+    const auto& pat = motionPatterns[juce::jlimit (0, (int) std::size (motionPatterns) - 1, getChoice (pPattern))];
+    static const double stepBeats[] { 0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.5 };
+    const double sb = stepBeats[juce::jlimit (0, 4, getChoice (pRate))];
+    const double bpm = RigIo::bpm > 1.0 ? RigIo::bpm : 120.0;
+    const double stepsPerSample = 1.0 / (sb * 60.0 / bpm * sampleRate);
+    const float depth = get (pDepth) * 0.01f, panAmt = get (pPan) * 0.01f, filt = get (pFilter) * 0.01f, swing = get (pSwing) * 0.01f;
+    const float smooth = get (pSmooth) * 0.01f;
+    const float glide = 1.0f - std::exp (-1.0f / (float) ((0.0015 + 0.03 * smooth) * sampleRate));
+    float dg, wg;
+    mixGains (get (pMix) * 0.01f, dg, wg);
+    // locked to the song while it plays; free-running otherwise
+    double pos = RigIo::ppq >= 0.0 ? (RigIo::ppq + (double) RigIo::offset * bpm / 60.0 / sampleRate) / sb : phase;
+    auto* l = b.getWritePointer (0);
+    auto* r = b.getWritePointer (1);
+    for (int i = 0; i < n; ++i, pos += stepsPerSample)
+    {
+        const double p16 = std::fmod (pos, 16.0);
+        int step = (int) p16;
+        double frac = p16 - step;
+        // swing: every second step starts late
+        if (step % 2 == 1 && frac < swing * 0.5) { step -= 1; frac += 1.0; }
+        const float target = pat.steps[step & 15];
+        // each step: on for most of it, a short fall at its end (smooth stretches both)
+        const float gateLen = 0.92f - 0.5f * smooth;
+        const float want = frac < gateLen ? target : target * (float) (1.0 - (frac - gateLen) / (1.0 - gateLen + 1.0e-6));
+        level += (want - level) * glide;
+        const float g = 1.0f - depth * (1.0f - level);
+        // pan: every other hit to the other side
+        const float pt = panAmt * ((step / 2) % 2 == 0 ? -1.0f : 1.0f) * target;
+        panNow += (pt - panNow) * glide;
+        const float gl = juce::jmin (1.0f, 1.0f - panNow), gr = juce::jmin (1.0f, 1.0f + panNow);
+        float xl = l[i] * g * gl, xr = r[i] * g * gr;
+        if (filt > 0.001f)
+        {
+            // a low-pass that opens with each hit
+            const float fc = juce::jlimit (60.0f, (float) sampleRate * 0.45f, 300.0f * std::pow (2.0f, level * filt * 6.0f + (1.0f - filt) * 6.0f));
+            const float gg = std::tan (juce::MathConstants<float>::pi * fc / (float) sampleRate), k = 1.2f;
+            const float a1 = 1.0f / (1.0f + gg * (gg + k)), a2 = gg * a1, a3 = gg * a2;
+            float* xs[2] { &xl, &xr };
+            for (int c = 0; c < 2; ++c)
+            {
+                const float x = *xs[c];
+                const float v3 = x - ic2[c], v1 = a1 * ic1[c] + a2 * v3, v2 = ic2[c] + a2 * ic1[c] + a3 * v3;
+                ic1[c] = 2.0f * v1 - ic1[c]; ic2[c] = 2.0f * v2 - ic2[c];
+                *xs[c] = v2;
+            }
+        }
+        l[i] = l[i] * dg + xl * wg;
+        r[i] = r[i] * dg + xr * wg;
+    }
+    if (RigIo::ppq < 0.0) phase = std::fmod (pos, 16.0);
+}
+
+//==============================================================================
 // Bit crusher
 //==============================================================================
 CrusherBlock::CrusherBlock()

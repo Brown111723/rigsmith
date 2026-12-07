@@ -15,7 +15,8 @@ static const std::pair<NodeType, const char*> typeNames[] = {
     { NodeType::Cab, "cab" }, { NodeType::BassDrive, "bassdrive" },
     { NodeType::Amp, "amp" }, { NodeType::AcousticBody, "acousticbody" }, { NodeType::AcousticPre, "acousticpre" },
     { NodeType::VoiceStrip, "voicestrip" }, { NodeType::DeEsser, "deesser" }, { NodeType::PitchCorrect, "pitchcorrect" },
-    { NodeType::Harmonizer, "harmonizer" }, { NodeType::TubeAmp, "tubeamp" }, { NodeType::Send, "send" }, { NodeType::Return, "return" }, { NodeType::Synth, "synth" }, { NodeType::Sampler, "sampler" }
+    { NodeType::Harmonizer, "harmonizer" }, { NodeType::TubeAmp, "tubeamp" }, { NodeType::Send, "send" }, { NodeType::Return, "return" }, { NodeType::Synth, "synth" }, { NodeType::Sampler, "sampler" },
+    { NodeType::Punish, "punish" }, { NodeType::Motion, "motion" }
 };
 
 const std::vector<NodeType>& sourceTypes()
@@ -28,11 +29,11 @@ const std::vector<std::pair<juce::String, std::vector<NodeType>>>& builtInGroups
 {
     static const std::vector<std::pair<juce::String, std::vector<NodeType>>> groups {
         { "Dynamics",       { NodeType::Gate, NodeType::Comp, NodeType::Limiter, NodeType::Expander, NodeType::Transient, NodeType::Swell } },
-        { "Drive",          { NodeType::Overdrive, NodeType::Distortion, NodeType::Fuzz, NodeType::Boost, NodeType::Crusher } },
+        { "Drive",          { NodeType::Overdrive, NodeType::Distortion, NodeType::Fuzz, NodeType::Boost, NodeType::Crusher, NodeType::Punish } },
         { "Amp & Cabinet",  { NodeType::TubeAmp, NodeType::Amp, NodeType::Cab } },
         { "Bass",           { NodeType::BassDrive } },
         { "EQ & Filter",    { NodeType::Eq, NodeType::Wah } },
-        { "Modulation",     { NodeType::Chorus, NodeType::Flanger, NodeType::Phaser, NodeType::Tremolo, NodeType::Vibe, NodeType::Rotary } },
+        { "Modulation",     { NodeType::Chorus, NodeType::Flanger, NodeType::Phaser, NodeType::Tremolo, NodeType::Vibe, NodeType::Rotary, NodeType::Motion } },
         { "Delay & Reverb", { NodeType::Delay, NodeType::Reverb } },
         { "Pitch",          { NodeType::Pitch } },
         { "Acoustic & Vocal", { NodeType::AcousticBody, NodeType::AcousticPre, NodeType::VoiceStrip, NodeType::DeEsser, NodeType::PitchCorrect, NodeType::Harmonizer } },
@@ -66,6 +67,8 @@ juce::String builtInMenuName (NodeType t)
         case NodeType::Fuzz:      return "Fuzz";
         case NodeType::Boost:     return "Clean Boost";
         case NodeType::Crusher:   return "Bit Crusher";
+        case NodeType::Punish:    return "Punish (crushed parallel copy)";
+        case NodeType::Motion:    return "Motion (rhythmic gate, pan and filter)";
         case NodeType::Eq:        return "Studio EQ";
         case NodeType::Wah:       return "Wah / Auto-Wah";
         case NodeType::Chorus:    return "Chorus";
@@ -119,6 +122,8 @@ juce::String builtInBlurb (NodeType t)
         case NodeType::Fuzz:      return "Thick fuzz, optional octave";
         case NodeType::Boost:     return "Clean level and tone boost";
         case NodeType::Crusher:   return "Lo-fi bits and sample rate";
+        case NodeType::Punish:    return "A crushed, compressed and saturated copy under the sound: weight, aggression, the cinematic edge";
+        case NodeType::Motion:    return "Tempo-synced patterns that pulse the volume, throw it across the stereo and sweep a filter: pulses, gates, stutters";
         case NodeType::Eq:        return "Draggable parametric bands";
         case NodeType::Wah:       return "Pedal, envelope or LFO wah";
         case NodeType::Chorus:    return "Classic shimmering chorus";
@@ -206,7 +211,8 @@ Category categoryForBuiltIn (NodeType t)
         case NodeType::Gate: case NodeType::Comp: case NodeType::Limiter: case NodeType::Expander:
         case NodeType::Transient: case NodeType::Swell:                         return Category::Dynamics;
         case NodeType::Overdrive: case NodeType::Distortion: case NodeType::Fuzz: case NodeType::Boost:
-        case NodeType::Crusher: case NodeType::BassDrive:                        return Category::Drive;
+        case NodeType::Crusher: case NodeType::BassDrive: case NodeType::Punish:  return Category::Drive;
+        case NodeType::Motion:                                                   return Category::Modulation;
         case NodeType::Cab:                                                      return Category::Cab;
         case NodeType::Amp: case NodeType::TubeAmp:                              return Category::Amp;
         case NodeType::AcousticBody: case NodeType::AcousticPre:                 return Category::Eq;

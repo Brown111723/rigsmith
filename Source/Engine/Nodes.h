@@ -29,7 +29,9 @@ enum class NodeType
     // v0.23: the component-level tube amp
     TubeAmp,
     // v0.25: sends and returns, anywhere in the rig
-    Send, Return
+    Send, Return,
+    // v0.26: scoring sound design (Keysmith): the crushed parallel copy, and rhythmic motion
+    Punish, Motion
 };
 
 juce::String nodeTypeToString (NodeType);
@@ -103,6 +105,8 @@ struct RigIo
     static inline thread_local float* const* outputs = nullptr;        // the extra outputs: [0] is "Out 3", [1] "Out 4"...
     static inline thread_local int numOutputs = 0;
     static inline thread_local int offset = 0;                         // where the current chunk starts
+    static inline thread_local double bpm = 0.0;                       // the host's tempo (0: unknown)
+    static inline thread_local double ppq = -1.0;                      // the host's position at the chunk's start (beats; -1: stopped)
 };
 
 /** A split path's input: 0 the signal arriving at the split; 1..8 one input channel (mono);

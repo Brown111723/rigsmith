@@ -104,6 +104,12 @@ void RigsmithProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     static std::atomic<int> traced { 0 };
     if (traced.load() < 3) { ++traced; rig::trace ("processBlock " + juce::String (buffer.getNumSamples())); }
 
+    {
+        // the Scene parameter, however the host moved it (some hosts and Tracksmith's lanes set it without telling listeners)
+        const int sc = sceneParam->getIndex();
+        if (lastHostScene == -1000) lastHostScene = sc;   // the first block: only note where it is
+        else if (sc != lastHostScene) { lastHostScene = sc; engine.pendingHostScene = sc; }
+    }
     const int ins = getTotalNumInputChannels();
     for (int ch = ins; ch < buffer.getNumChannels(); ++ch)
         buffer.clear (ch, 0, buffer.getNumSamples());

@@ -793,6 +793,8 @@ void Engine::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, 
             if (modOn && keyed)
                 mods.process (keyBuffer.data(), len, hostPpq >= 0.0 ? hostPpq + off * beatsPerSample : -1.0);
             RigIo::offset = off;
+            RigIo::bpm = mods.hostBpm.load();
+            RigIo::ppq = hostPpq >= 0.0 ? hostPpq : -1.0;
             ++buses.cycle;
             RigBuses::current = &buses;
             root->process (view, len);
@@ -1223,6 +1225,8 @@ std::unique_ptr<Node> Engine::createNode (NodeType type) const
         case NodeType::Fuzz:      return std::make_unique<FuzzBlock>();
         case NodeType::Boost:     return std::make_unique<BoostBlock>();
         case NodeType::Crusher:   return std::make_unique<CrusherBlock>();
+        case NodeType::Punish:    return std::make_unique<PunishBlock>();
+        case NodeType::Motion:    return std::make_unique<MotionBlock>();
         case NodeType::Wah:       return std::make_unique<WahBlock>();
         case NodeType::Chorus:    return std::make_unique<ChorusBlock>();
         case NodeType::Flanger:   return std::make_unique<FlangerBlock>();

@@ -20,6 +20,21 @@ A standalone Windows guitar rig built around **Neural Amp Modeler**, with a flex
 
 ![A randomised rig: three NAM amps with their cabs in parallel, then delay and shimmer reverb](docs/screenshot-random.png)
 
+## New in 0.26
+
+- **Punish**: a crushed, compressed and saturated copy under the sound, the sound itself leaning into a soft clip as
+  it gets heavier. Weight and aggression for scoring synths and drums.
+- **Motion**: tempo-synced 16-step patterns (pulses, trance gates, gallops, stutters, swells) that pulse the
+  volume, throw the sound across the stereo and open a filter with each step.
+- **Paulstretch** on Keysmith's sample oscillators: any sample stretched 2x to 32x without changing its pitch,
+  grainy, smooth or washed, into a texture or a pad (it's rebuilt when the sound loads again).
+- **More sounds in Keysmith's banks**: organ, spiccato and tremolo strings, contrabass pizzicato, tuba and horn
+  staccato, trombone growl and fall, timpani, gong, brake drum, big drum, bass drum, cymbal swell; eight stretched
+  textures; eight designed scoring sounds. Ten new **Scoring** patches use them (Industrial Pulse, Brass Blast,
+  Frozen Strings, Gong Cloud, Reese Menace, Tension Gate, Dark Voices, Metal Ostinato, Sub Impact, Organ of Doom).
+- The **Scene** parameter follows the host however it's moved (automation lanes that set it quietly included).
+- No stuck notes when the voice mode or a one-shot sample changes under held keys.
+
 ## New in 0.25
 
 - **Sends and returns, anywhere**: a **Send** block copies the signal at that point to one of four buses (it carries on, or stops there like an amp's FX send); a **Return** block brings a bus back in anywhere else in the rig, added or in place of the signal. Send from one path of a split and return into the other, or into another amp's power section.

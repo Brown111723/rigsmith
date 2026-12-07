@@ -46,6 +46,7 @@ private:
     void parameterGestureChanged (int, bool) override {}
 
     juce::AudioParameterChoice* sceneParam = nullptr;
+    int lastHostScene = -1000;   // the audio thread's view of the Scene parameter
     juce::AudioProcessLoadMeasurer loadMeasurer;
     juce::AudioBuffer<float> inputCopy, spareOut;   // every input channel; a place for switched-off outputs to go
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
