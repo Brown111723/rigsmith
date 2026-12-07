@@ -166,6 +166,23 @@ namespace
             fp ("Subtle texture", "Barely-there grain", { { "bits", 12 }, { "down", 2 }, { "tone", 12000 }, { "mix", 20 } }),
         };
 
+        m[NodeType::Punish] = {
+            fp ("Weight", "A little crushed body under it", { { "amount", 30 }, { "drive", 35 }, { "tone", 45 } }),
+            fp ("Cinematic", "The scoring edge: thick, forward, aggressive", { { "amount", 55 }, { "drive", 50 }, { "tone", 55 } }),
+            fp ("Dark menace", "Heavy and dark, the top end left alone", { { "amount", 65 }, { "drive", 60 }, { "tone", 20 } }),
+            fp ("Bright bite", "Crunch you can hear in the mix", { { "amount", 45 }, { "drive", 45 }, { "tone", 85 } }),
+            fp ("Obliterate", "All the way: squashed, saturated, loud", { { "amount", 100 }, { "drive", 100 }, { "tone", 60 }, { "out", -4 } }),
+            fp ("Glue", "Barely there: holds a part together", { { "amount", 15 }, { "drive", 20 }, { "tone", 50 } }),
+        };
+        m[NodeType::Motion] = {
+            fp ("Pulse 8ths", "Steady eighth-note pulses", { { "pattern", 0 }, { "rate", 2 }, { "depth", 100 }, { "smooth", 15 } }),
+            fp ("Trance gate", "Sixteenth gate, a little pan", { { "pattern", 2 }, { "rate", 2 }, { "depth", 90 }, { "pan", 35 } }),
+            fp ("Gallop", "Driving gallop with a filter that opens", { { "pattern", 5 }, { "rate", 2 }, { "depth", 80 }, { "filter", 50 } }),
+            fp ("Stutter", "Broken stutter, hard steps", { { "pattern", 6 }, { "rate", 2 }, { "depth", 100 }, { "smooth", 0 } }),
+            fp ("Slow swell", "Breathing swells, bar by bar", { { "pattern", 8 }, { "rate", 4 }, { "depth", 70 }, { "smooth", 80 }, { "filter", 40 } }),
+            fp ("Heartbeat", "A low thud-thud", { { "pattern", 7 }, { "rate", 4 }, { "depth", 90 }, { "smooth", 30 } }),
+        };
+
         //--- Filter ---------------------------------------------------------------
         m[NodeType::Wah] = {
             fp ("Bass: envelope funk", "Opens when you dig in: Bootsy-style auto-wah that keeps the lows", { { "model", 0 }, { "mode", 1 }, { "sens", 65 }, { "low", 200 }, { "high", 1500 }, { "q", 5.5f }, { "mix", 75 } }),

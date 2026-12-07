@@ -433,7 +433,7 @@ void PunishBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
             // the sound itself leans into a soft clip as it gets heavier
             const float sat = 1.0f + amt * 1.5f;
             const float dry = std::tanh (x * sat) / sat * (1.0f + amt * 0.5f);
-            *io[c] = (dry + y * amt * 0.8f) * out;
+            *io[c] = (dry + y * amt * 0.8f) * out * 0.8f;
         }
     }
 }

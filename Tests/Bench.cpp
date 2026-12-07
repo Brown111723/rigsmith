@@ -682,7 +682,8 @@ int checkLevels()
         double lo = -2.0, hi = 3.0;   // effects sit at level
         switch (t)
         {
-            case NodeType::Overdrive: case NodeType::Distortion: case NodeType::Fuzz: lo = 2.5; hi = 5.5; break;   // drives: a few dB up
+            case NodeType::Overdrive: case NodeType::Distortion: case NodeType::Fuzz: case NodeType::Punish: lo = 2.5; hi = 5.5; break;   // drives: a few dB up
+            case NodeType::Motion:    lo = -6.0; hi = 1.0; break;    // a rhythmic gate takes level away between its steps
             case NodeType::BassDrive: lo = 0.5; hi = 3.5; break;
             case NodeType::Boost:     lo = 3.0; hi = 14.0; break;    // a boost boosts
             case NodeType::Limiter:   lo = -1.0; hi = 9.0; break;    // input drive into the ceiling
