@@ -17,5 +17,11 @@
 - **Scoring**: eight designed sounds rendered for Keysmith (industrial bass, brass blast, reese growl, metal pluck,
   dark pulse, sub boom, tension pad, dark voices): made for Keysmith, CC0.
 
+- **Designed** (v0.28): 24 sounds rendered for Keysmith from scratch by `build_designed.py` (no recordings):
+  Karplus-Strong guitars (metal chug, power chord, grind bass, clean, nylon, twelve-string, ebow), a dulcimer and a
+  kalimba, modal metals (anvil, bowed metal, metal scrape), industrial loops (machine hum, piston loop, steam hiss, rust
+  drone), transitions (riser, downlifter, impact, sub drop, glitch), formant choirs ("ah", "oo") and a breath pad.
+  Made for Keysmith, CC0.
+
 Format (little endian): `KSB1`, u32 count, then per entry u8 kind (0 table, 1 sample), u16+UTF-8 category,
 u16+UTF-8 name; a table: u16 frames, u16 frame length, int16 samples; a sample: u8 root note, u32 size, FLAC bytes.

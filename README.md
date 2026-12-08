@@ -20,6 +20,22 @@ A standalone Windows guitar rig built around **Neural Amp Modeler**, with a flex
 
 ![A randomised rig: three NAM amps with their cabs in parallel, then delay and shimmer reverb](docs/screenshot-random.png)
 
+## New in 0.28
+
+- **Keysmith's library: 302 patches** in 13 categories (Industrial & Mechanical, Cinematic & Hybrid, Metal & Heavy Rock,
+  Dark & Atmospheric, Bass & Low-End, Leads, Pads, Keys, Plucks & Sequences, Guitars & Organic, Sound Effects,
+  Strings, Choirs / Brass / Winds), using all four oscillator configurations. Each one has an ID, a description and
+  tags (instrument, character, mood, role, intensity, sound design, oscillators), and its level is calibrated against
+  the rest. They're written in `Tools/keys` (`keysgen.py` checks the sources, tags and near-duplicates, then writes
+  `Source/Engine/KeysLibrary.inc`); `RigsmithTests --keys` plays every one, `--calibrate-keys` sets their levels.
+- **24 new designed sounds** in Keysmith's banks: Karplus-Strong guitars (metal chug, power chord, clean, nylon,
+  twelve-string, ebow), modal metals, industrial loops, risers and impacts, formant choirs.
+- **Effect presets named after their model** ("Plate: Vocal", "Shimmer: Heavenly") and panels titled "Reverb - Plate".
+- **Reverb**: shimmer pitch (octave, fifth, octave + fifth, octave down) and freeze; Valhalla-style Shimmer
+  (feedback) and Supermassive models; new presets in the spirit of Valhalla and Blackhole.
+- **Acoustic Sim** rebuilt on synthesised body impulse responses (air resonance, top modes and a dense ring of higher
+  modes, heard by two mics), with the pickup's hump undone and a new Pick Attack knob.
+
 ## New in 0.26
 
 - **Punish**: a crushed, compressed and saturated copy under the sound, the sound itself leaning into a soft clip as
@@ -343,4 +359,4 @@ Rigsmith is released under the **GNU AGPLv3** (see `LICENSE`), because it's buil
 
 NeuralAmpModelerCore is © Steven Atkinson, MIT licence. The built-in typefaces - Inter, IBM Plex Mono and Michroma - are under the SIL Open Font License (see `Resources/fonts`). The TONE3000 sign-in code is adapted from TONE3000's MIT-licensed API examples (github.com/tone-3000/api); TONE3000 is a trademark of its owners, and tones belong to their creators under the licence shown on each tone. VST is a registered trademark of Steinberg Media Technologies GmbH.
 
-Keysmith's banks are public domain (CC0): the Adventure Kid Waveforms (AKWF) by Kristoffer Ekstrand, and the Versilian Community Sample Library (VSCO 2 CE) by Versilian Studios. See `Resources/keys`.
+Keysmith's banks are public domain (CC0): the Adventure Kid Waveforms (AKWF) by Kristoffer Ekstrand, the Versilian Community Sample Library (VSCO 2 CE) by Versilian Studios, and sounds designed for Keysmith. See `Resources/keys`.

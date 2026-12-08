@@ -247,6 +247,29 @@ public:
     static const juce::StringArray& getKeysPatchNames();
     static const juce::StringArray& getKeysPatchCategories();   // one per patch
     void loadKeysPatch (int index);
+
+    /** Keysmith's library: what each patch is, for the browser and the tag-following dice (same order as the names). */
+    struct KeysPresetInfo
+    {
+        juce::String id, name, category, description, oscA, oscB, config, intensity, author, version;
+        juce::StringArray instrument, character, mood, role, design;
+        /** Every tag, the oscillator configuration and the intensity included. */
+        juce::StringArray allTags() const;
+        /** The first character tag (the browser's "primary character"). */
+        juce::String primaryCharacter() const { return character.isEmpty() ? juce::String() : character[0]; }
+    };
+    static const std::vector<KeysPresetInfo>& getKeysPresets();
+    /** The library's categories, in the browser's order. */
+    static const juce::StringArray& getKeysCategories();
+    /** The tag groups ("Instrument", "Character", "Mood", "Musical Role", "Intensity", "Sound Design", "Oscillators")
+        and, for each, the tags the library uses. */
+    static const std::vector<std::pair<juce::String, juce::StringArray>>& getKeysTagGroups();
+    /** A patch's rig, built but not installed (the dice borrow parts of it). Message thread. */
+    std::unique_ptr<Chain> buildKeysPatch (int index, juce::StringArray* problems = nullptr);
+    /** A patch's level trim in dB (KeysTrims.inc, from RigsmithTests --calibrate-keys). */
+    static float getKeysTrim (int index);
+    /** A patch's LFO routes onto a rig built from it (the synth, then the effects in order). */
+    void applyKeysPatchMods (int index, Chain& built, juce::StringArray* problems = nullptr);
     /** Sample library folders: the Sampler's browser starts there, the dice pick sounds from them. */
     juce::FileSearchPath getSamplePaths() const { return getPaths ("samplePaths"); }
     /** Every sound file in the sample folders (cached; rescan = true looks again). */

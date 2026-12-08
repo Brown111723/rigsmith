@@ -61,6 +61,90 @@ void delay (Chain& c, Engine& e, const char* mode, float ms, float fb, float mix
     return ref;
 }
 
+//==============================================================================
+// The library (v0.28): the legacy patches above keep their numbers; the rest are recipes, written by
+// Tools/keys/keysgen.py into KeysLibrary.inc, read here.
+struct KeysMeta { const char* id; const char* name; const char* category; const char* description; const char* oscA; const char* oscB; const char* config; const char* tags; };
+struct KeysRecipe { const char* name; const char* oscA; const char* oscB; const char* params; const char* fx; const char* mods; };
+#include "KeysLibrary.inc"
+struct KeysTrim { const char* name; float db; };
+#include "KeysTrims.inc"
+
+constexpr int numMeta = (int) std::size (keysMeta);
+constexpr int numRecipes = (int) std::size (keysRecipes);
+
+bool isNumber (const juce::String& v)
+{
+    return v.isNotEmpty() && v.containsOnly ("0123456789.-") && v != "-" && v != ".";
+}
+
+/** A choice by name: exact, then ignoring case, then the first that starts with or contains it ("RAT" -> "RAT 2"). */
+int findChoice (const juce::StringArray& names, const juce::String& want)
+{
+    if (const int k = names.indexOf (want); k >= 0) return k;
+    if (const int k = names.indexOf (want, true); k >= 0) return k;
+    for (int k = 0; k < names.size(); ++k) if (names[k].startsWithIgnoreCase (want)) return k;
+    for (int k = 0; k < names.size(); ++k) if (names[k].containsIgnoreCase (want)) return k;
+    return -1;
+}
+
+/** "id=value" on a block: a number, or a choice by name. */
+bool applyValue (Block& b, const juce::String& id, const juce::String& value, juce::StringArray* problems, const juce::String& where)
+{
+    const int i = b.indexOf (id);
+    if (i < 0) { if (problems != nullptr) problems->add (where + ": no knob '" + id + "'"); return false; }
+    if (isNumber (value)) { b.set (i, value.getFloatValue()); return true; }
+    const int k = findChoice (b.getChoiceNames (i), value);
+    if (k < 0) { if (problems != nullptr) problems->add (where + ": '" + id + "' has no '" + value + "'"); return false; }
+    b.set (i, (float) k);
+    if (b.getModelParam() == i || id == "model") { b.onChoiceChanged (i); if (b.hasModels()) b.applyModelStock(); }
+    return true;
+}
+
+std::vector<std::pair<juce::String, juce::String>> pairs (const juce::String& list, const char* sep)
+{
+    std::vector<std::pair<juce::String, juce::String>> out;
+    for (auto& item : juce::StringArray::fromTokens (list, sep, ""))
+        if (item.contains ("=")) out.push_back ({ item.upToFirstOccurrenceOf ("=", false, false).trim(), item.fromFirstOccurrenceOf ("=", false, false).trim() });
+    return out;
+}
+
+void loadSource (SynthBlock& s, const juce::String& src, int osc, juce::StringArray* problems, const juce::String& where)
+{
+    if (src.isEmpty()) return;
+    const auto kind = src.upToFirstOccurrenceOf (":", false, false), ref = src.fromFirstOccurrenceOf (":", false, false);
+    bool ok = true;
+    if (kind == "table") ok = s.loadBankTable (ref, osc);
+    else if (kind == "sample") ok = s.loadBankSample (ref, osc);
+    // factory tables and samples are choices: set with the rest of the knobs ("atable", "asrc")
+    if (! ok && problems != nullptr) problems->add (where + ": couldn't load " + src);
+}
+
+std::unique_ptr<Chain> buildRecipe (Engine& e, const KeysRecipe& r, juce::StringArray* problems)
+{
+    auto c = std::make_unique<Chain>();
+    auto& s = add<SynthBlock> (*c, e, NodeType::Synth);
+    const juce::String where (r.name);
+    auto params = pairs (r.params, ";");
+    // the oscillators' kinds first (a sample loads into a sample oscillator), then the sources, then the rest
+    for (auto& [id, v] : params) if (id == "atype" || id == "btype") applyValue (s, id, v, problems, where);
+    loadSource (s, r.oscA, 0, problems, where);
+    loadSource (s, r.oscB, 1, problems, where);
+    for (auto& [id, v] : params) if (id != "atype" && id != "btype") applyValue (s, id, v, problems, where);
+    for (auto& unit : juce::StringArray::fromTokens (r.fx, "|", ""))
+    {
+        const auto kind = unit.upToFirstOccurrenceOf (":", false, false).trim();
+        const auto type = nodeTypeFromString (kind);
+        if (nodeTypeToString (type) != kind) { if (problems != nullptr) problems->add (where + ": no effect '" + kind + "'"); continue; }
+        auto& b = fx (*c, e, type);
+        auto kv = pairs (unit.fromFirstOccurrenceOf (":", false, false), ",");
+        // a model first: its stock settings, then the recipe's on top
+        for (auto& [id, v] : kv) if (id == "model") applyValue (b, id, v, problems, where + " > " + kind);
+        for (auto& [id, v] : kv) if (id != "model") applyValue (b, id, v, problems, where + " > " + kind);
+    }
+    return c;
+}
+
 const std::vector<KeysPatch>& patches()
 {
     static const std::vector<KeysPatch> list {
@@ -397,22 +481,180 @@ const std::vector<KeysPatch>& patches()
 
 const juce::StringArray& Engine::getKeysPatchNames()
 {
-    static const juce::StringArray names = [] { juce::StringArray n; for (auto& p : patches()) n.add (p.name); return n; }();
+    static const juce::StringArray names = [] { juce::StringArray n; for (auto& m : keysMeta) n.add (m.name); return n; }();
     return names;
 }
 
 const juce::StringArray& Engine::getKeysPatchCategories()
 {
-    static const juce::StringArray cats = [] { juce::StringArray n; for (auto& p : patches()) n.add (p.category); return n; }();
+    static const juce::StringArray cats = [] { juce::StringArray n; for (auto& m : keysMeta) n.add (m.category); return n; }();
     return cats;
+}
+
+juce::StringArray Engine::KeysPresetInfo::allTags() const
+{
+    juce::StringArray t;
+    for (auto* a : { &instrument, &character, &mood, &role, &design }) t.addArray (*a);
+    t.add (intensity);
+    t.add (config);
+    return t;
+}
+
+const std::vector<Engine::KeysPresetInfo>& Engine::getKeysPresets()
+{
+    static const std::vector<KeysPresetInfo> all = []
+    {
+        std::vector<KeysPresetInfo> out;
+        for (auto& m : keysMeta)
+        {
+            KeysPresetInfo p;
+            p.id = m.id; p.name = m.name; p.category = m.category; p.description = m.description;
+            p.oscA = m.oscA; p.oscB = m.oscB; p.config = m.config; p.author = "Rigsmith"; p.version = "1.0";
+            for (auto& g : juce::StringArray::fromTokens (m.tags, ";", ""))
+            {
+                const auto key = g.upToFirstOccurrenceOf ("=", false, false);
+                const auto vals = juce::StringArray::fromTokens (g.fromFirstOccurrenceOf ("=", false, false), ",", "");
+                if (key == "i") p.instrument = vals;
+                else if (key == "c") p.character = vals;
+                else if (key == "m") p.mood = vals;
+                else if (key == "r") p.role = vals;
+                else if (key == "x") p.intensity = vals[0];
+                else if (key == "d") p.design = vals;
+            }
+            out.push_back (p);
+        }
+        return out;
+    }();
+    return all;
+}
+
+const juce::StringArray& Engine::getKeysCategories()
+{
+    static const juce::StringArray c { "Industrial & Mechanical", "Cinematic & Hybrid", "Metal & Heavy Rock", "Dark & Atmospheric",
+                                       "Bass & Low-End", "Leads & Synths", "Pads & Evolving Textures", "Keys & Piano",
+                                       "Plucks, Sequences & Rhythmic", "Guitars & Organic Instruments", "Sound Effects & Transitions",
+                                       "Strings & Orchestral", "Choirs, Vocals, Brass & Winds" };
+    return c;
+}
+
+const std::vector<std::pair<juce::String, juce::StringArray>>& Engine::getKeysTagGroups()
+{
+    static const std::vector<std::pair<juce::String, juce::StringArray>> groups = []
+    {
+        std::vector<std::pair<juce::String, juce::StringArray>> g { { "Instrument", {} }, { "Character", {} }, { "Mood", {} }, { "Musical Role", {} },
+                                                                   { "Intensity", { "Subtle", "Soft", "Moderate", "Strong", "Heavy", "Extreme" } },
+                                                                   { "Sound Design", {} }, { "Oscillators", {} } };
+        for (auto& p : getKeysPresets())
+        {
+            for (auto& t : p.instrument) g[0].second.addIfNotAlreadyThere (t);
+            for (auto& t : p.character) g[1].second.addIfNotAlreadyThere (t);
+            for (auto& t : p.mood) g[2].second.addIfNotAlreadyThere (t);
+            for (auto& t : p.role) g[3].second.addIfNotAlreadyThere (t);
+            for (auto& t : p.design) g[5].second.addIfNotAlreadyThere (t);
+        }
+        g[6].second = { "Dual Wavetable", "Wave + Sample", "Sample + Wave", "Dual Sample", "Single Wavetable", "Single Sample" };
+        for (int i : { 0, 1, 2, 3, 5 }) g[(size_t) i].second.sortNatural();
+        return g;
+    }();
+    return groups;
+}
+
+float Engine::getKeysTrim (int index)
+{
+    if (! juce::isPositiveAndBelow (index, numMeta)) return 0.0f;
+    for (auto& t : keysTrims) if (juce::String (t.name) == keysMeta[index].name) return t.db;
+    return 0.0f;
+}
+
+std::unique_ptr<Chain> Engine::buildKeysPatch (int index, juce::StringArray* problems)
+{
+    index = juce::jlimit (0, numMeta - 1, index);
+    const int legacyCount = (int) patches().size();
+    std::unique_ptr<Chain> c;
+    if (index < legacyCount)
+    {
+        c = patches()[(size_t) index].build (*this);
+        if (problems != nullptr && juce::String (keysMeta[index].name) != patches()[(size_t) index].name)
+            problems->add (juce::String ("the library's names are out of step at ") + keysMeta[index].name);
+    }
+    else if (index - legacyCount < numRecipes) c = buildRecipe (*this, keysRecipes[index - legacyCount], problems);
+    else return std::make_unique<Chain>();
+    // its level, as calibrated: on the output of the last drive in the chain (turning up what goes into a
+    // distortion only makes it distort more), else on the synth's own level knob
+    if (const float trim = getKeysTrim (index); trim != 0.0f)
+    {
+        Block* target = nullptr;
+        int param = -1;
+        for (auto& n : c->nodes)
+            if (auto* b = dynamic_cast<Block*> (n.get()))
+            {
+                const auto t = b->getType();
+                if (t == NodeType::Distortion || t == NodeType::Overdrive || t == NodeType::Fuzz || t == NodeType::BassDrive) { target = b; param = b->indexOf ("level"); }
+                else if (t == NodeType::Punish) { target = b; param = b->indexOf ("out"); }
+                else if (target == nullptr && dynamic_cast<SynthBlock*> (b) != nullptr) { target = b; param = b->indexOf ("level"); }
+            }
+        if (target != nullptr && param >= 0) target->set (param, target->getBase (param) + trim);
+    }
+    return c;
+}
+
+void Engine::applyKeysPatchMods (int index, Chain& built, juce::StringArray* problems)
+{
+    const int r = index - (int) patches().size();
+    if (! juce::isPositiveAndBelow (r, numRecipes) || juce::String (keysRecipes[r].mods).isEmpty()) return;
+    const juce::String where (keysRecipes[r].name);
+    // the synth, and the effects in order (fx1, fx2...)
+    Block* synth = nullptr;
+    std::vector<Block*> effects;
+    for (auto& n : built.nodes)
+        if (auto* b = dynamic_cast<Block*> (n.get()))
+        {
+            if (dynamic_cast<SynthBlock*> (b) != nullptr) { if (synth == nullptr) synth = b; }
+            else effects.push_back (b);
+        }
+    for (auto& unit : juce::StringArray::fromTokens (keysRecipes[r].mods, "|", ""))
+    {
+        // "1:Sine:0.2>cutoff=0.3,fx2.mix=0.2"
+        const auto head = juce::StringArray::fromTokens (unit.upToFirstOccurrenceOf (">", false, false), ":", "");
+        if (head.size() < 3) continue;
+        const int src = head[0].getIntValue() - 1;
+        if (! juce::isPositiveAndBelow (src, 3)) continue;
+        auto& lfoBlock = mods.source (src);
+        applyValue (lfoBlock, "shape", head[1], problems, where + " > LFO");
+        const auto rate = head[2];
+        if (isNumber (rate)) { applyValue (lfoBlock, "sync", "Free", problems, where + " > LFO"); applyValue (lfoBlock, "rate", rate, problems, where + " > LFO"); }
+        else applyValue (lfoBlock, "sync", rate, problems, where + " > LFO");
+        applyValue (lfoBlock, "depth", "100", problems, where + " > LFO");
+        applyValue (lfoBlock, "polarity", "Bipolar", problems, where + " > LFO");
+        for (auto& [target, amount] : pairs (unit.fromFirstOccurrenceOf (">", false, false), ","))
+        {
+            Block* b = synth;
+            auto pid = target;
+            if (target.startsWith ("fx") && target.contains ("."))
+            {
+                const int k = target.substring (2).getIntValue() - 1;
+                b = juce::isPositiveAndBelow (k, (int) effects.size()) ? effects[(size_t) k] : nullptr;
+                pid = target.fromFirstOccurrenceOf (".", false, false);
+            }
+            const int pi = b != nullptr ? b->indexOf (pid) : -1;
+            if (pi < 0) { if (problems != nullptr) problems->add (where + ": no LFO target '" + target + "'"); continue; }
+            addModRoute (src, b->id, pi, amount.getFloatValue());
+        }
+    }
 }
 
 void Engine::loadKeysPatch (int index)
 {
     if (dirty) checkpoint();
-    index = juce::jlimit (0, (int) patches().size() - 1, index);
+    index = juce::jlimit (0, numMeta - 1, index);
     factoryScenes.clear();
-    auto r = patches()[(size_t) index].build (*this);
+    auto r = buildKeysPatch (index);
+    // the last patch's modulation goes with it
+    {
+        const juce::ScopedLock sl (lock);
+        mods.routes.clear();
+        mods.routesChanged();
+    }
     r->prepare (sampleRate, blockSize);
     {
         const juce::ScopedLock sl (lock);
@@ -421,7 +663,8 @@ void Engine::loadKeysPatch (int index)
     if (r != nullptr) announceDeletion (*r);
     r.reset();
 
-    presetName = patches()[(size_t) index].name;
+    applyKeysPatchMods (index, *root);
+    presetName = keysMeta[index].name;
     presetFile = juce::File();
     for (int i = 0; i < kNumScenes; ++i) sceneNames[i] = juce::String::charToString ((juce::juce_wchar) ('A' + i));
     for (auto& s : scenes) s = captureScene();

@@ -10,7 +10,7 @@
 using namespace rig;
 
 static int failures = 0;
-#define CHECK(cond, msg) do { if (! (cond)) { std::printf ("FAIL: %s\n", msg); ++failures; } else std::printf ("ok:   %s\n", msg); } while (0)
+#define CHECK(cond, msg) do { if (! (cond)) { std::printf ("FAIL: %s\n", juce::String (msg).toRawUTF8()); ++failures; } else std::printf ("ok:   %s\n", juce::String (msg).toRawUTF8()); } while (0)
 
 /** A stand-in for tone3000.com: just enough of the API for the sign-in + download flow. */
 struct MockTone3000 : juce::Thread
@@ -141,6 +141,9 @@ int runAudit (const juce::File& models);
 int runCalibrate (const juce::File& models);
 int auditKnobs (bool verbose);
 int runCalibrateAmps();
+int runCalibrateKeys (const juce::File&);
+int runKeysDemo (const juce::File&, const juce::String&);
+juce::String checkKeysLibrary (bool verbose);
 int runAmpReport();
 int runTubeReport();
 int runTubeDebug (int, float, float);
@@ -180,6 +183,9 @@ int main (int argc, char** argv)
         if (juce::String (argv[a]) == "--audit") return runAudit (models);
         if (juce::String (argv[a]) == "--knobs") return auditKnobs (true);
         if (juce::String (argv[a]) == "--calibrate-amps") return runCalibrateAmps();
+        if (juce::String (argv[a]) == "--keysdemo") return runKeysDemo (juce::File (argv[a + 1]), argv[a + 2]);
+        if (juce::String (argv[a]) == "--calibrate-keys") return runCalibrateKeys (juce::File (argv[a + 1]));
+        if (juce::String (argv[a]) == "--keys") { const auto bad = checkKeysLibrary (true); std::printf ("%s\n", bad.toRawUTF8()); return bad.isEmpty() ? 0 : 1; }
         if (juce::String (argv[a]) == "--amps") return runAmpReport();
         if (juce::String (argv[a]) == "--tubes") return runTubeReport();
         if (juce::String (argv[a]) == "--fit") return rig::runFit (juce::File (argv[a + 1]), a + 2 < argc ? juce::String (argv[a + 2]).getIntValue() : 40);
@@ -618,19 +624,24 @@ int main (int argc, char** argv)
         {
             e.loadKeysPatch (pi);
             double sum = 0; bool finite = true;
-            for (int blk = 0; blk < 60; ++blk)
+            // (a second: the slowest pads take that long to come in)
+            for (int blk = 0; blk < 200; ++blk)
             {
                 juce::AudioBuffer<float> buf (2, 256); buf.clear();
                 juce::MidiBuffer midi;
                 if (blk == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
-                if (blk == 40) midi.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+                if (blk == 170) midi.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
                 e.process (buf, midi);
                 for (int i = 0; i < 256; ++i) { const float x = buf.getSample (0, i); if (! std::isfinite (x)) finite = false; sum += (double) x * x; }
             }
             if (! finite) broken << Engine::getKeysPatchNames()[pi] << " ";
-            else if (std::sqrt (sum / (60.0 * 256)) < 0.0005) silent << Engine::getKeysPatchNames()[pi] << " ";
+            else if (std::sqrt (sum / (200.0 * 256)) < 0.0005) silent << Engine::getKeysPatchNames()[pi] << " ";
         }
         CHECK (silent.isEmpty() && broken.isEmpty(), "every Keysmith patch sounds (silent: " + silent + ", broken: " + broken + ")");
+        // the library: every recipe builds as written (sources, knobs, effects, LFO routes), plays, doesn't clip
+        const auto libraryProblems = checkKeysLibrary (false);
+        CHECK (libraryProblems.isEmpty(), "Keysmith's library: " + juce::String (Engine::getKeysPatchNames().size()) + " patches, all as written and in level ("
+               + libraryProblems.substring (0, 600) + ")");
         // the dice never touch the tuning
         SynthBlock syn;
         syn.set (SynthBlock::pSemiA, 7.0f); syn.set (SynthBlock::pFineB, -12.0f); syn.set (SynthBlock::pTranspose, -5.0f);
