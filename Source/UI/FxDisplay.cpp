@@ -21,7 +21,7 @@ FxDisplay::FxDisplay (AnalyzerTap& t, Block& b)
     scratch.assign (fftSize, 0.0f);
     envIn.assign (180, -100.0f);
     envGain.assign (180, 0.0f);
-    setOpaque (true);
+    setOpaque (false);   // the glass has rounded corners: what's behind must show through them (no flashing corners)
     if (visual == Visual::Analyzer)
         if (auto* ab = dynamic_cast<AnalyzerBlock*> (&b))
         {
@@ -1044,7 +1044,8 @@ void FxDisplay::mouseDoubleClick (const juce::MouseEvent& e)
 
 void FxDisplay::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    if (block.getType() != NodeType::Eq || hitHandle (e.position) != 2) return;
+    // only the EQ's mid handle uses the wheel (its Q); anywhere else the wheel scrolls whatever holds the display
+    if (block.getType() != NodeType::Eq || hitHandle (e.position) != 2) { Component::mouseWheelMove (e, w); return; }
     block.set (EqBlock::pMidQ, block.getBase (EqBlock::pMidQ) * (w.deltaY > 0 ? 1.12f : 0.89f));
     highlight = "Mid Q " + block.formatValue (EqBlock::pMidQ);
     if (onEdited) onEdited();

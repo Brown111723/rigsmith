@@ -393,30 +393,74 @@ void BoostBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
 //==============================================================================
 PunishBlock::PunishBlock()
     : Block (NodeType::Punish, {
-        P ("amount", "Amount", 0.0f, 100.0f, 50.0f, "%").rand (25.0f, 90.0f),
-        P ("drive", "Drive", 0.0f, 100.0f, 50.0f, "%").rand (20.0f, 80.0f),
+        P ("amount", "Amount", 0.0f, 100.0f, 50.0f, "%").rand (25.0f, 100.0f),
+        P ("drive", "Drive", 0.0f, 100.0f, 50.0f, "%").rand (20.0f, 100.0f),
         P ("tone", "Tone", 0.0f, 100.0f, 50.0f, "%").rand (25.0f, 75.0f),
-        P ("out", "Output", -18.0f, 6.0f, 0.0f, "dB").fixed() })
+        P ("out", "Output", -24.0f, 6.0f, 0.0f, "dB").fixed(),
+        Choice ("mode", "Character", { "Crush", "Smash", "Fold", "Bits", "Fuzz" }, 0) })
 {
+}
+
+namespace
+{
+/** The punished copy's shaper: the drive (0..1) pushes it from thick saturation to something wrecked. */
+inline float punishShape (float x, int mode, float d, float& held, int& holdCount, int holdLen) noexcept
+{
+    switch (mode)
+    {
+        case 1:   // smash: hard clipped, square
+        {
+            const float y = juce::jlimit (-1.0f, 1.0f, x * (1.0f + d * 3.0f));
+            return y * 0.85f + std::tanh (x) * 0.15f;
+        }
+        case 2:   // fold: it folds back over itself, the harder the more overtones
+            return std::sin (x * (0.9f + d * 2.5f));
+        case 3:   // bits: crushed and sample-held
+        {
+            const float q = std::pow (2.0f, 11.0f - d * 9.0f);
+            if (++holdCount >= holdLen) { holdCount = 0; held = std::round (std::tanh (x) * q) / q; }
+            return held;
+        }
+        case 4:   // fuzz: lopsided, gated, spitting
+        {
+            const float y = x > 0.0f ? std::tanh (x * 1.5f) : std::tanh (x * 0.6f) * 0.7f;
+            return std::abs (x) < 0.02f * (1.0f + d * 4.0f) ? 0.0f : juce::jlimit (-1.0f, 1.0f, y * (1.0f + d));
+        }
+        default:  // crush: thick tanh, harder with drive
+            return std::tanh (x * (1.0f + d)) ;
+    }
+}
 }
 
 float PunishBlock::shape (float x) const
 {
-    const float a = get (pAmount) * 0.01f, d = 1.0f + get (pDrive) * 0.06f;
-    return x + std::tanh (x * d * 2.0f) * 0.35f * a * 0.8f;
+    const float a = get (pAmount) * 0.01f, d = get (pDrive) * 0.01f;
+    const float pre = std::pow (10.0f, (6.0f + 36.0f * d * d) / 20.0f);
+    float held = 0; int hc = 0;
+    const float y = punishShape (x * pre * 0.25f, getChoice (pMode), d, held, hc, 1);
+    return x * (1.0f - 0.55f * a * a) + y * a * (0.45f + 0.75f * d);
 }
 
-void PunishBlock::prepareImpl (double, int) { env = 0; lp[0] = lp[1] = hp[0] = hp[1] = 0; }
+void PunishBlock::prepareImpl (double, int) { env = 0; lp[0] = lp[1] = hp[0] = hp[1] = 0; held[0] = held[1] = 0; holdCount[0] = holdCount[1] = 0; }
 
 void PunishBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
 {
-    const float amt = get (pAmount) * 0.01f, drv = 1.0f + get (pDrive) * 0.06f, tone = get (pTone) * 0.01f, out = dbToGain (get (pOut));
+    // a crushed copy under the sound: very fast, very hard compression into the shaper (the Drive takes it from
+    // a thick body to wrecked), its tone tilted; Amount brings it up and pushes the sound itself into a clip
+    const float amt = get (pAmount) * 0.01f, d = get (pDrive) * 0.01f, tone = get (pTone) * 0.01f, out = dbToGain (get (pOut));
+    const int mode = getChoice (pMode);
+    const float pre = std::pow (10.0f, (6.0f + 36.0f * d * d) / 20.0f);
     const float sr = (float) sampleRate;
     const float att = std::exp (-1.0f / (0.0008f * sr)), rel = std::exp (-1.0f / (0.09f * sr));
     const float lpA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * juce::jmin (900.0f * std::pow (15.0f, tone), sr * 0.45f) / sr);
     const float hpA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 40.0f / sr);
+    const int holdLen = 1 + (int) (d * d * 24.0f * sr / 48000.0f);
+    const float wet = amt * (0.45f + 0.75f * d);
+    const float dryKeep = 1.0f - 0.55f * amt * amt;
+    const float sat = 1.0f + amt * 1.5f + amt * d * 4.0f;
     auto* l = b.getWritePointer (0);
     auto* r = b.getWritePointer (1);
+    const float inPk = peak2 (l, r, n);
     for (int i = 0; i < n; ++i)
     {
         const float lvl = juce::jmax (std::abs (l[i]), std::abs (r[i]));
@@ -426,16 +470,16 @@ void PunishBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
         for (int c = 0; c < 2; ++c)
         {
             const float x = *io[c];
-            float y = std::tanh (x * g * drv * 2.0f) * 0.35f;
+            float y = punishShape (x * g * pre, mode, d, held[c], holdCount[c], holdLen) * 0.6f;
             lp[c] += lpA * (y - lp[c]);
             hp[c] += hpA * (lp[c] - hp[c]);
             y = lp[c] - hp[c];
             // the sound itself leans into a soft clip as it gets heavier
-            const float sat = 1.0f + amt * 1.5f;
-            const float dry = std::tanh (x * sat) / sat * (1.0f + amt * 0.5f);
-            *io[c] = (dry + y * amt * 0.8f) * out * 0.8f;
+            const float dry = std::tanh (x * sat) / sat * (1.0f + amt * 0.5f + amt * d);
+            *io[c] = (dry * dryKeep + y * wet) * out * 0.56f;
         }
     }
+    updateMeters (inPk, peak2 (l, r, n), 0.0f);
 }
 
 //==============================================================================

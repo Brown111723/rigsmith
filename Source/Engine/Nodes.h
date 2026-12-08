@@ -168,6 +168,7 @@ public:
 
     /** The preset last applied to it (factory or yours), shown on its panel; empty: edited / none. */
     juce::String presetName;
+    bool panelFolded = false;   // its effect panel is folded (the UI remembers it while the rig lives)
 
     /** Level trims around the block (the handles on the panel's IN / OUT meters), in dB. */
     std::atomic<float> inTrimDb { 0.0f }, outTrimDb { 0.0f };

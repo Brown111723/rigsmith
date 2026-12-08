@@ -29,6 +29,7 @@ public:
         std::function<void (int param, juce::Component*)> paramMenu;   // right-click a control (MIDI learn, modulate)
         std::function<void()> onRemove;              // shows a close button when set
         juce::String dragDescription;                // set: drag the title bar to reorder (a DragAndDropContainer above)
+        std::function<void()> relayout;              // its height changed (folded / unfolded): lay the panels out again
     };
 
     EffectPanel (Block&, Host, std::unique_ptr<FxDisplay> display = nullptr);
@@ -36,6 +37,10 @@ public:
 
     Block& getBlock() noexcept { return block; }
     static int preferredHeight() noexcept { return 340; }
+    /** Its height now, at this width: folded, just the header, a strip of meters and the controls. */
+    int heightFor (int width) const;
+    bool isFolded() const noexcept { return compact; }
+    void setFolded (bool);
 
     void paint (juce::Graphics&) override;
     void resized() override;

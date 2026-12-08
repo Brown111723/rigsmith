@@ -65,6 +65,8 @@ public:
     std::function<void (float)> setTrim;
     std::function<void()> onRightClick;
     void setLevel (float linearPeak);   // call ~20 times a second
+    /** Lying down (a folded effect's strip): the level runs left to right, drag sideways to trim. */
+    void setHorizontal (bool h) { if (h != horizontal) { horizontal = h; repaint(); } }
 
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -77,6 +79,8 @@ private:
     juce::String label;
     float minDb, maxDb, shown = 0.0f, held = 0.0f, dragStart = 0.0f;
     int holdTicks = 0;
+    bool horizontal = false;
+    void paintHorizontal (juce::Graphics&);
 };
 
 /** A knob things can be dropped on (the Capture knob: drop captures to add them to the sweep). */

@@ -171,7 +171,11 @@ namespace
             fp ("Cinematic", "The scoring edge: thick, forward, aggressive", { { "amount", 55 }, { "drive", 50 }, { "tone", 55 } }),
             fp ("Dark menace", "Heavy and dark, the top end left alone", { { "amount", 65 }, { "drive", 60 }, { "tone", 20 } }),
             fp ("Bright bite", "Crunch you can hear in the mix", { { "amount", 45 }, { "drive", 45 }, { "tone", 85 } }),
-            fp ("Obliterate", "All the way: squashed, saturated, loud", { { "amount", 100 }, { "drive", 100 }, { "tone", 60 }, { "out", -4 } }),
+            fp ("Obliterate", "All the way: squashed, saturated, loud", { { "amount", 100 }, { "drive", 100 }, { "tone", 60 }, { "out", -8 } }),
+            fp ("Smashed", "Hard clipped into a wall", { { "amount", 90 }, { "drive", 85 }, { "tone", 65 }, { "out", -8 }, { "mode", 1 } }),
+            fp ("Folded", "Wavefolded: metallic, screaming overtones", { { "amount", 80 }, { "drive", 75 }, { "tone", 55 }, { "out", -6 }, { "mode", 2 } }),
+            fp ("Bitcrushed", "Crushed to a few bits and sample-held", { { "amount", 85 }, { "drive", 80 }, { "tone", 70 }, { "out", -6 }, { "mode", 3 } }),
+            fp ("Spitting fuzz", "Gated, lopsided, broken", { { "amount", 90 }, { "drive", 70 }, { "tone", 50 }, { "out", -6 }, { "mode", 4 } }),
             fp ("Glue", "Barely there: holds a part together", { { "amount", 15 }, { "drive", 20 }, { "tone", 50 } }),
         };
         m[NodeType::Motion] = {

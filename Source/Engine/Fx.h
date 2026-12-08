@@ -153,12 +153,13 @@ public:
     juce::String getDetail() const override { return formatValue (pAmount); }
     Visual getVisual() const override { return Visual::Shaper; }
     float shape (float x) const override;
-    enum { pAmount, pDrive, pTone, pOut };
+    enum { pAmount, pDrive, pTone, pOut, pMode };
 protected:
     void prepareImpl (double, int) override;
     void processImpl (juce::AudioBuffer<float>&, int) noexcept override;
 private:
-    float env = 0, lp[2] {}, hp[2] {};
+    float env = 0, lp[2] {}, hp[2] {}, held[2] {};
+    int holdCount[2] {};
 };
 
 /** Motion: a 16-step pattern, synced to the song, that pulses the volume, moves the sound across the stereo and

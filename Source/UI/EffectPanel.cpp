@@ -361,7 +361,7 @@ EffectPanel::EffectPanel (Block& b, Host h, std::unique_ptr<FxDisplay> d)
         timerCallback();
     };
     closeBtn.onClick = [this] { if (host.onRemove) juce::MessageManager::callAsync ([cb = host.onRemove] { cb(); }); };
-    collapseBtn.onClick = [this] { compact = ! compact; if (display != nullptr) display->setVisible (! compact); resized(); repaint(); };
+    collapseBtn.onClick = [this] { setFolded (! compact); };
     addAndMakeVisible (diceBtn);
     addAndMakeVisible (lockBtn);
     addAndMakeVisible (collapseBtn);
@@ -432,12 +432,46 @@ EffectPanel::EffectPanel (Block& b, Host h, std::unique_ptr<FxDisplay> d)
     addChildComponent (model);
 
     build();
+    if (block.panelFolded) setFolded (true);
     startTimerHz (20);
 }
 
 EffectPanel::~EffectPanel()
 {
     stopTimer();
+}
+
+void EffectPanel::setFolded (bool f)
+{
+    compact = f;
+    block.panelFolded = f;
+    if (display != nullptr) display->setVisible (! compact);
+    inMeter->setHorizontal (compact);
+    outMeter->setHorizontal (compact);
+    collapseBtn.setTooltip (compact ? "Unfold: the display and meters back" : "Fold the effect down to its controls");
+    resized();
+    repaint();
+    if (host.relayout) juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<EffectPanel> (this)] { if (safe != nullptr && safe->host.relayout) safe->host.relayout(); });
+}
+
+int EffectPanel::heightFor (int width) const
+{
+    if (! compact) return preferredHeight();
+    // the header, the meters' strip, then the deck's rows (as many as its controls need at this width)
+    const int inner = width - 2 - 36;
+    int knobs = 0, sws = 0, tgs = 0, w = 0;
+    for (auto* f : faders) { ++knobs; w += (f->big ? Fader::itemWidth (true) + 48 : Fader::itemWidth (false)) + 12; }
+    for (auto* c : switches)
+    {
+        if ((bool) c->getProperties()["toggle"]) { ++tgs; continue; }
+        ++sws;
+        w += juce::jmax ((int) c->getProperties().getWithDefault ("prefW", 60), 60) + 12;
+    }
+    juce::ignoreUnused (knobs, sws);
+    const int rows = w > inner ? 2 : 1;
+    const int tgH = tgs * 24 + 14;
+    const int deckH = rows * 86 + (rows - 1) * 8 + juce::jmax (0, tgH - 86) + (pageTabs != nullptr ? 34 : 0);
+    return 44 + 12 + 24 + 8 + deckH + 14;
 }
 
 bool EffectPanel::on() const { return host.isOn ? host.isOn() : ! block.bypassed.load(); }
@@ -776,6 +810,24 @@ void EffectPanel::resized()
             model.setBounds (mid.removeFromLeft (mw));
         }
     }
+    if (compact)
+    {
+        // folded: the meters lie down in a strip across the top, the controls under them
+        stripR = {};
+        auto strip = r.removeFromTop (12 + 24 + 8).reduced (18, 0).withTrimmedTop (12).withTrimmedBottom (8);
+        autoR = strip.removeFromRight (62).withSizeKeepingCentre (62, 22);
+        strip.removeFromRight (14);
+        const int mw = (strip.getWidth() - 20) / 2;
+        inMeter->setBounds (strip.removeFromLeft (mw));
+        strip.removeFromLeft (20);
+        outMeter->setBounds (strip.removeFromLeft (mw));
+        r.reduce (18, 0);
+        r.removeFromBottom (14);
+        rightArea = r;
+        leftArea = {};
+        layoutBody (r);
+        return;
+    }
     // the IN / OUT strip down the left
     stripR = r.removeFromLeft (86);
     {
@@ -809,6 +861,7 @@ void EffectPanel::layoutBody (juce::Rectangle<int> r)
     auto prefW = [] (juce::Component* c) { const int p = (int) c->getProperties().getWithDefault ("prefW", 0); return p > 0 ? p : c->getWidth(); };
 
     struct Item { juce::Component* c = nullptr; int w = 0; int kind = 0; };   // 0 knob, 1 switch (+ label under), 2 toggle box
+    if (mix != nullptr) mix->big = true;
     std::vector<Item> left, right;
     for (auto* f : basic) left.push_back ({ f, Fader::itemWidth (false), 0 });
     for (auto* f : adv) right.push_back ({ f, Fader::itemWidth (false), 0 });
@@ -831,6 +884,73 @@ void EffectPanel::layoutBody (juce::Rectangle<int> r)
     const int tgH = (int) tg.size() * 24 + 14;
     const int tabsH = pageTabs != nullptr ? 34 : 0;
     const int deckH = rows * rowH + (rows - 1) * 8 + juce::jmax (0, tgH - rowH) + tabsH;
+
+    // the display is the star: when the deck would squash it (two rows of controls, or a meter like the Analyzer),
+    // the controls go into a column beside it instead, and the display keeps the full height
+    {
+        const bool meter = block.getType() == NodeType::Analyzer || block.getType() == NodeType::Tuner;
+        const int displayH = r.getHeight() - deckH - 10;
+        if (display != nullptr && ! compact && r.getWidth() >= 520 && (meter || displayH < r.getHeight() * 55 / 100))
+        {
+            std::vector<Fader*> knobs;
+            if (mix != nullptr) knobs.push_back (mix);
+            for (auto* f : basic) knobs.push_back (f);
+            for (auto* f : adv) knobs.push_back (f);
+            for (int colW = 240; colW <= juce::jmin (440, r.getWidth() * 48 / 100); colW += 40)
+            {
+                const int cellW = 68, cellH = 78;
+                const int perRow = juce::jmax (1, (colW - 8) / cellW);
+                const int knobRows = ((int) knobs.size() + perRow - 1) / perRow;
+                const int tgRows = ((int) tg.size() + 1) / 2;
+                const int need = tabsH + knobRows * cellH + (int) sw.size() * 30 + tgRows * 24 + (tg.empty() ? 0 : 10);
+                if (need > r.getHeight() && colW + 40 <= juce::jmin (440, r.getWidth() * 48 / 100)) continue;
+                if (need > r.getHeight() + 20) break;   // it doesn't fit even wide: the deck below, as usual
+                auto col = r.removeFromRight (colW);
+                r.removeFromRight (14);
+                display->setBounds (r);
+                deckR = col;
+                mixZone = {};
+                toggleBox = {};
+                if (pageTabs != nullptr) pageTabs->setBounds (col.removeFromTop (tabsH).withTrimmedBottom (8));
+                // the knobs in a grid, Mix first
+                auto grid = col.removeFromTop (knobRows * cellH);
+                for (size_t k = 0; k < knobs.size(); ++k)
+                {
+                    const int row = (int) k / perRow, c = (int) k % perRow;
+                    const int inRow = juce::jmin (perRow, (int) knobs.size() - row * perRow);
+                    const int x0 = grid.getX() + (grid.getWidth() - inRow * cellW) / 2;
+                    knobs[k]->big = false;
+                    knobs[k]->setBounds (x0 + c * cellW, grid.getY() + row * cellH, cellW, cellH);
+                }
+                // the switches: a name on the left, the control on the right
+                for (auto* c : sw)
+                {
+                    auto line = col.removeFromTop (30).withTrimmedBottom (4);
+                    const int li = (int) c->getProperties().getWithDefault ("label", -1);
+                    if (juce::isPositiveAndBelow (li, switchLabels.size()))
+                    {
+                        switchLabels[li]->setJustificationType (juce::Justification::centredLeft);
+                        switchLabels[li]->setBounds (line.removeFromLeft (juce::jmin (96, line.getWidth() / 3)));
+                    }
+                    c->setBounds (line.withSizeKeepingCentre (juce::jmin (line.getWidth(), juce::jmax (prefW (c), 120)), dynamic_cast<juce::ComboBox*> (c) != nullptr ? 26 : 24)
+                                      .withX (line.getRight() - juce::jmin (line.getWidth(), juce::jmax (prefW (c), 120))));
+                }
+                // the toggles, two to a line, in their little box
+                if (! tg.empty())
+                {
+                    col.removeFromTop (4);
+                    toggleBox = col.removeFromTop (tgRows * 24 + 6);
+                    auto in = toggleBox.reduced (8, 3);
+                    for (size_t k = 0; k < tg.size(); ++k)
+                    {
+                        auto line = juce::Rectangle<int> (in.getX(), in.getY() + (int) (k / 2) * 24, in.getWidth(), 22);
+                        tg[k]->setBounds (k % 2 == 0 ? line.removeFromLeft (line.getWidth() / 2 - 6) : line.removeFromRight (line.getWidth() / 2 - 6));
+                    }
+                }
+                return;
+            }
+        }
+    }
     deckR = r.removeFromBottom (juce::jmin (r.getHeight(), deckH));
     if (display != nullptr) display->setBounds (compact ? juce::Rectangle<int>() : r.withTrimmedBottom (10));
     if (display == nullptr || compact) deckR = deckR.withY (rightArea.getY()).withHeight (deckR.getHeight());
@@ -930,7 +1050,8 @@ void EffectPanel::paint (juce::Graphics& g)
         g.drawText ("PRESET", presetLabelR, juce::Justification::centredLeft, false);
         if (modelParam >= 0) g.drawText ("MODEL", modelLabelR, juce::Justification::centredLeft, false);
     }
-    // the IN / OUT strip
+    // the IN / OUT strip (folded: they lie in a strip under the header)
+    if (! stripR.isEmpty())
     {
         auto st = stripR.toFloat();
         juce::Graphics::ScopedSaveState ss (g);
@@ -941,6 +1062,8 @@ void EffectPanel::paint (juce::Graphics& g)
         g.fillRect (st);
         g.setColour (juce::Colour (0xff262930));
         g.drawVerticalLine (stripR.getRight(), st.getY(), st.getBottom());
+    }
+    {
         // AUTO gain
         const bool autoOn = block.autoGain.load();
         auto a = autoR.toFloat();

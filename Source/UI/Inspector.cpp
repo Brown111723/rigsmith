@@ -274,8 +274,45 @@ float TrimMeter::trimToY (float db) const
     return t.getBottom() - (db - minDb) / (maxDb - minDb) * t.getHeight();
 }
 
+void TrimMeter::paintHorizontal (juce::Graphics& g)
+{
+    using namespace theme;
+    auto r = getLocalBounds().toFloat();
+    auto lab = r.removeFromLeft (30.0f);
+    auto val = r.removeFromRight (78.0f);
+    auto t = r.withSizeKeepingCentre (r.getWidth() - 6.0f, 8.0f);
+    g.setColour (muted);
+    g.setFont (font (9.5f, true).withExtraKerningFactor (0.08f));
+    g.drawText (label, lab, juce::Justification::centredLeft);
+    g.setColour (juce::Colour (0xff17171b));
+    g.fillRoundedRectangle (t, 2.5f);
+    auto levelX = [&t] (float lin) { return t.getX() + (juce::jlimit (-60.0f, 6.0f, gainToDb (lin)) + 60.0f) / 66.0f * t.getWidth(); };
+    const float x = levelX (shown), zeroX = levelX (1.0f);
+    if (x > t.getX() + 1.0f)
+    {
+        juce::ColourGradient grad (accent.withMultipliedBrightness (0.75f), t.getX(), 0.0f, red, zeroX, 0.0f, false);
+        grad.addColour (0.85, accent);
+        g.setGradientFill (grad);
+        g.fillRoundedRectangle (t.withRight (x).reduced (0.0f, 1.5f), 1.5f);
+    }
+    if (held > 1.0e-4f) { g.setColour (held >= 1.0f ? red : text.withAlpha (0.75f)); g.fillRect (levelX (held) - 0.75f, t.getY() + 1.0f, 1.5f, t.getHeight() - 2.0f); }
+    g.setColour (border.brighter (0.15f));
+    g.fillRect (zeroX, t.getBottom() + 1.0f, 1.0f, 3.0f);
+    // the trim: a handle along the track
+    const float trim = getTrim ? getTrim() : 0.0f;
+    const float hx = t.getX() + (trim - minDb) / (maxDb - minDb) * t.getWidth();
+    g.setColour (isMouseOverOrDragging() ? accent : (std::abs (trim) < 0.05f ? text.withAlpha (0.8f) : accent.withAlpha (0.9f)));
+    g.fillRoundedRectangle (hx - 1.25f, t.getY() - 3.0f, 2.5f, t.getHeight() + 6.0f, 1.0f);
+    const float heldDb = gainToDb (held);
+    g.setColour (held >= 1.0f ? red : heldDb > -6.0f ? accent : text.withAlpha (0.9f));
+    g.setFont (mono (10.0f));
+    g.drawText ((held > 1.0e-5f ? juce::String (heldDb, 1) : juce::String ("-inf")) + "  " + (trim > 0.05f ? "+" : "") + juce::String (trim, 1),
+                val, juce::Justification::centredRight);
+}
+
 void TrimMeter::paint (juce::Graphics& g)
 {
+    if (horizontal) { paintHorizontal (g); return; }
     using namespace theme;
     const auto t = track();
     auto top = getLocalBounds().removeFromTop (36);
@@ -342,8 +379,10 @@ void TrimMeter::mouseDrag (const juce::MouseEvent& e)
 {
     if (e.mods.isPopupMenu() || ! setTrim) return;
     // fine control with shift; about 0.25 dB a pixel otherwise
-    const float perPx = (maxDb - minDb) / track().getHeight() * (e.mods.isShiftDown() ? 0.2f : 1.0f);
-    float v = dragStart - (float) e.getDistanceFromDragStartY() * perPx;
+    const float span = horizontal ? juce::jmax (40.0f, (float) getWidth() - 114.0f) : track().getHeight();
+    const float perPx = (maxDb - minDb) / span * (e.mods.isShiftDown() ? 0.2f : 1.0f);
+    float v = horizontal ? dragStart + (float) e.getDistanceFromDragStartX() * perPx
+                         : dragStart - (float) e.getDistanceFromDragStartY() * perPx;
     v = juce::jlimit (minDb, maxDb, std::round (v * 10.0f) / 10.0f);
     if (std::abs (v) < 0.3f) v = 0.0f;   // a little detent at 0 dB
     setTrim (v);
@@ -770,6 +809,7 @@ void Inspector::setNode (Node* n)
         {
             showKnobMenu (host.getEngine(), b, b.id, p, anchor, [this, p] { if (node != nullptr && onLearnParam) onLearnParam (*node, p); });
         };
+        h.relayout = [this] { resized(); };
         effectPanel = std::make_unique<EffectPanel> (b, h, std::make_unique<FxDisplay> (eng, b));
         for (int i = 0; i < getNumChildComponents(); ++i) getChildComponent (i)->setVisible (false);
         addAndMakeVisible (*effectPanel);
@@ -2103,7 +2143,12 @@ bool Inspector::usesEffectPanel (Node* n) const
 
 void Inspector::resized()
 {
-    if (effectPanel != nullptr) { effectPanel->setBounds (getLocalBounds().reduced (8, 6)); return; }
+    if (effectPanel != nullptr)
+    {
+        auto a = getLocalBounds().reduced (8, 6);
+        effectPanel->setBounds (effectPanel->isFolded() ? a.withHeight (juce::jmin (a.getHeight(), effectPanel->heightFor (a.getWidth()))) : a);
+        return;
+    }
     auto r = getLocalBounds().reduced (18, 13);
     r.removeFromBottom (2);
     const bool isSplit = dynamic_cast<Split*> (node) != nullptr;
