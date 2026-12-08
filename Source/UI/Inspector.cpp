@@ -284,8 +284,13 @@ void TrimMeter::paintHorizontal (juce::Graphics& g)
     g.setColour (muted);
     g.setFont (font (9.5f, true).withExtraKerningFactor (0.08f));
     g.drawText (label, lab, juce::Justification::centredLeft);
-    g.setColour (juce::Colour (0xff17171b));
-    g.fillRoundedRectangle (t, 2.5f);
+    g.setColour (juce::Colour (0xff0d0e11));
+    g.fillRoundedRectangle (t.expanded (2.0f, 3.0f), 4.0f);
+    g.setColour (juce::Colour (0xff2a2d36));
+    g.drawRoundedRectangle (t.expanded (2.0f, 3.0f), 4.0f, 1.0f);
+    g.setColour (border.brighter (0.1f));
+    for (float db : { -48.0f, -36.0f, -24.0f, -12.0f })
+        g.fillRect (t.getX() + (db + 60.0f) / 66.0f * t.getWidth(), t.getY() + 2.0f, 1.0f, t.getHeight() - 4.0f);
     auto levelX = [&t] (float lin) { return t.getX() + (juce::jlimit (-60.0f, 6.0f, gainToDb (lin)) + 60.0f) / 66.0f * t.getWidth(); };
     const float x = levelX (shown), zeroX = levelX (1.0f);
     if (x > t.getX() + 1.0f)

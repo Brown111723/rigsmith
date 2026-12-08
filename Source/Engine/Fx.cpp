@@ -201,7 +201,9 @@ void TransientBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
     {
         const float x = juce::jmax (std::abs (l[i]), std::abs (r[i]));
         const float f = gainToDb (fast.process (x)), s = gainToDb (slow.process (x)), t = gainToDb (tail.process (x));
-        const float gDb = juce::jlimit (-18.0f, 18.0f, atk * juce::jmax (0.0f, f - s) * 1.5f + sus * juce::jmax (0.0f, t - f) * 1.2f);
+        // past half way it goes from shaping to smashing: up to 30 dB of attack or sustain
+        const float ka = 1.5f + 2.5f * juce::jmax (0.0f, std::abs (atk) - 0.5f) * 2.0f, ks = 1.2f + 2.0f * juce::jmax (0.0f, std::abs (sus) - 0.5f) * 2.0f;
+        const float gDb = juce::jlimit (-30.0f, 30.0f, atk * juce::jmax (0.0f, f - s) * ka + sus * juce::jmax (0.0f, t - f) * ks);
         g.setTargetValue (dbToGain (gDb + out));
         const float gg = g.getNextValue();
         l[i] *= gg; r[i] *= gg;
