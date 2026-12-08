@@ -1038,7 +1038,7 @@ void EffectPanel::paint (juce::Graphics& g)
         auto t = tagR.toFloat().withTrimmedLeft (8.0f);
         g.setColour (isOn ? juce::Colour (0xfff3f4f6) : muted);
         g.setFont (theme::display (14.0f, 0.2f));
-        const auto nm = block.getName().toUpperCase();
+        const auto nm = block.panelTitle().toUpperCase();
         const float nw = (float) juce::GlyphArrangement::getStringWidthInt (theme::display (14.0f, 0.2f), nm);
         g.drawText (nm, t, juce::Justification::centredLeft, true);
         g.setColour (juce::Colour (0xff6d7382));

@@ -1,6 +1,7 @@
 #include "FactoryPresets.h"
 #include "Amp.h"
 #include "TubeAmp.h"
+#include "Engine.h"
 
 namespace rig
 {
@@ -278,19 +279,36 @@ namespace
         };
 
         //--- Reverb ----------------------------------------------------------------
+        // named for what they're for: the type goes in front ("Plate: Vocal")
         m[NodeType::Reverb] = {
-            fp ("Small room", "Natural, a touch of space", { { "type", 0 }, { "decay", 0.6f }, { "predelay", 5 }, { "size", 30 }, { "damping", 50 }, { "lowcut", 150 }, { "mix", 20 } }),
-            fp ("Studio room", "Tight live room", { { "type", 0 }, { "decay", 1.0f }, { "predelay", 10 }, { "size", 45 }, { "damping", 45 }, { "lowcut", 150 }, { "mix", 22 } }),
-            fp ("Concert hall", "Big and smooth", { { "type", 1 }, { "decay", 2.8f }, { "predelay", 30 }, { "size", 75 }, { "damping", 40 }, { "lowcut", 180 }, { "mix", 25 } }),
-            fp ("Plate", "Bright, dense, the studio classic", { { "type", 2 }, { "decay", 1.8f }, { "predelay", 15 }, { "size", 55 }, { "damping", 30 }, { "lowcut", 200 }, { "mix", 25 } }),
-            fp ("Spring (surf tank)", "Amp spring tank, dial it up for surf", { { "type", 3 }, { "decay", 2 }, { "predelay", 0 }, { "size", 50 }, { "damping", 35 }, { "lowcut", 200 }, { "mix", 30 } }),
-            fp ("Surf drip", "Wet, splashy spring", { { "type", 3 }, { "decay", 3 }, { "predelay", 0 }, { "size", 60 }, { "damping", 25 }, { "lowcut", 150 }, { "mix", 50 } }),
-            fp ("Shimmer", "Octave-up ambience, Eno / U2", { { "type", 4 }, { "decay", 7 }, { "predelay", 40 }, { "size", 85 }, { "damping", 40 }, { "lowcut", 250 }, { "shimmer", 60 }, { "mix", 40 } }),
-            fp ("Ambient cathedral", "Huge, long, modulated", { { "type", 1 }, { "decay", 9 }, { "predelay", 60 }, { "size", 100 }, { "damping", 50 }, { "lowcut", 250 }, { "mod", 50 }, { "mix", 40 } }),
-            fp ("Lead plate", "Pre-delay keeps the solo clear", { { "type", 2 }, { "decay", 2.2f }, { "predelay", 80 }, { "size", 60 }, { "damping", 35 }, { "lowcut", 250 }, { "mix", 25 } }),
+            fp ("Small", "Natural, a touch of space", { { "type", 0 }, { "decay", 0.6f }, { "predelay", 5 }, { "size", 30 }, { "damping", 50 }, { "lowcut", 150 }, { "mix", 20 } }),
+            fp ("Studio live", "Tight live room", { { "type", 0 }, { "decay", 1.0f }, { "predelay", 10 }, { "size", 45 }, { "damping", 45 }, { "lowcut", 150 }, { "mix", 22 } }),
             fp ("Always-on", "Just enough to not sound dry", { { "type", 0 }, { "decay", 0.8f }, { "predelay", 8 }, { "size", 35 }, { "damping", 55 }, { "lowcut", 200 }, { "mix", 12 } }),
-            fp ("Dark hall", "Warm, damped tail", { { "type", 1 }, { "decay", 3.5f }, { "predelay", 25 }, { "size", 80 }, { "damping", 75 }, { "lowcut", 150 }, { "mix", 25 } }),
+            fp ("Drum room", "Short, bright, punchy ambience", { { "type", 0 }, { "decay", 0.9f }, { "predelay", 2 }, { "size", 50 }, { "damping", 25 }, { "lowcut", 200 }, { "mod", 10 }, { "mix", 25 } }),
+            fp ("Concert", "Big and smooth", { { "type", 1 }, { "decay", 2.8f }, { "predelay", 30 }, { "size", 75 }, { "damping", 40 }, { "lowcut", 180 }, { "mix", 25 } }),
+            fp ("Dark", "Warm, damped tail", { { "type", 1 }, { "decay", 3.5f }, { "predelay", 25 }, { "size", 80 }, { "damping", 75 }, { "lowcut", 150 }, { "mix", 25 } }),
+            fp ("Cathedral", "Huge, long, modulated", { { "type", 1 }, { "decay", 9 }, { "predelay", 60 }, { "size", 100 }, { "damping", 50 }, { "lowcut", 250 }, { "mod", 50 }, { "mix", 40 } }),
             fp ("Infinite pad", "Near-endless sustain", { { "type", 1 }, { "decay", 20 }, { "predelay", 20 }, { "size", 100 }, { "damping", 40 }, { "lowcut", 300 }, { "mod", 60 }, { "mix", 50 } }),
+            fp ("Classic", "Bright, dense, the studio classic", { { "type", 2 }, { "decay", 1.8f }, { "predelay", 15 }, { "size", 55 }, { "damping", 30 }, { "lowcut", 200 }, { "mix", 25 } }),
+            fp ("Vocal", "Silky and bright, pre-delay to keep the words clear", { { "type", 2 }, { "decay", 2.0f }, { "predelay", 60 }, { "size", 60 }, { "damping", 25 }, { "lowcut", 250 }, { "mod", 20 }, { "mix", 22 } }),
+            fp ("Lead", "Pre-delay keeps the solo clear", { { "type", 2 }, { "decay", 2.2f }, { "predelay", 80 }, { "size", 60 }, { "damping", 35 }, { "lowcut", 250 }, { "mix", 25 } }),
+            fp ("Snare", "Short and splashy: the eighties snare plate", { { "type", 2 }, { "decay", 1.2f }, { "predelay", 0 }, { "size", 45 }, { "damping", 20 }, { "lowcut", 300 }, { "mix", 30 } }),
+            fp ("Surf tank", "Amp spring tank, dial it up for surf", { { "type", 3 }, { "decay", 2 }, { "predelay", 0 }, { "size", 50 }, { "damping", 35 }, { "lowcut", 200 }, { "mix", 30 } }),
+            fp ("Surf drip", "Wet, splashy, drippy", { { "type", 3 }, { "decay", 3 }, { "predelay", 0 }, { "size", 60 }, { "damping", 25 }, { "lowcut", 150 }, { "mix", 50 } }),
+            fp ("Dub", "Boingy and long: kick the tank", { { "type", 3 }, { "decay", 4.5f }, { "predelay", 0 }, { "size", 70 }, { "damping", 45 }, { "lowcut", 120 }, { "mod", 20 }, { "mix", 45 } }),
+            // shimmer: the octave-up feedback loop of the Eno / Lanois records, the Valhalla and Strymon shimmers
+            fp ("Heavenly", "The classic: an octave climbing out of a long, soft hall, bright but never harsh", { { "type", 4 }, { "decay", 9 }, { "predelay", 45 }, { "size", 90 }, { "damping", 45 }, { "lowcut", 300 }, { "mod", 45 }, { "shimmer", 65 }, { "shift", 0 }, { "mix", 42 } }),
+            fp ("Eno", "Ambient wash: two octaves of shimmer stacking up slowly", { { "type", 4 }, { "decay", 14 }, { "predelay", 60 }, { "size", 100 }, { "damping", 40 }, { "lowcut", 350 }, { "mod", 55 }, { "shimmer", 80 }, { "shift", 0 }, { "mix", 50 } }),
+            fp ("Fifths", "A fifth instead of an octave: a choir of harmonics", { { "type", 4 }, { "decay", 8 }, { "predelay", 40 }, { "size", 85 }, { "damping", 50 }, { "lowcut", 300 }, { "mod", 40 }, { "shimmer", 60 }, { "shift", 1 }, { "mix", 40 } }),
+            fp ("Organ", "Octave and fifth together: a pipe organ blooming from one note", { { "type", 4 }, { "decay", 10 }, { "predelay", 30 }, { "size", 95 }, { "damping", 40 }, { "lowcut", 300 }, { "mod", 35 }, { "shimmer", 70 }, { "shift", 2 }, { "mix", 45 } }),
+            fp ("Abyss", "An octave down: darkness pooling under the note", { { "type", 4 }, { "decay", 12 }, { "predelay", 50 }, { "size", 100 }, { "damping", 60 }, { "lowcut", 80 }, { "mod", 50 }, { "shimmer", 60 }, { "shift", 3 }, { "mix", 45 } }),
+            fp ("Subtle sparkle", "A little shimmer under a normal hall: always-on for clean guitar and keys", { { "type", 4 }, { "decay", 4 }, { "predelay", 30 }, { "size", 70 }, { "damping", 45 }, { "lowcut", 300 }, { "mod", 30 }, { "shimmer", 25 }, { "shift", 0 }, { "mix", 28 } }),
+            fp ("Frozen", "Hold a chord and freeze it: an endless shimmering drone", { { "type", 4 }, { "decay", 20 }, { "predelay", 40 }, { "size", 100 }, { "damping", 40 }, { "lowcut", 300 }, { "mod", 50 }, { "shimmer", 60 }, { "freeze", 1 }, { "mix", 50 } }),
+            // the huge, unreal spaces of the Valhalla and Eventide reverbs
+            fp ("Supermassive", "Enormous and slow to bloom: a space bigger than any room", { { "type", 1 }, { "decay", 18 }, { "predelay", 120 }, { "size", 100 }, { "damping", 45 }, { "lowcut", 200 }, { "mod", 70 }, { "mix", 55 } }),
+            fp ("Event horizon", "Near-infinite and dark, everything falling into it", { { "type", 1 }, { "decay", 20 }, { "predelay", 80 }, { "size", 100 }, { "damping", 70 }, { "lowcut", 150 }, { "mod", 80 }, { "mix", 60 } }),
+            fp ("Gravity well", "An octave down, pulling the sound under", { { "type", 4 }, { "decay", 15 }, { "predelay", 90 }, { "size", 100 }, { "damping", 55 }, { "lowcut", 60 }, { "mod", 65 }, { "shimmer", 45 }, { "shift", 3 }, { "mix", 55 } }),
+            fp ("Nebula", "Wide, modulated, gently pitched: drifting clouds", { { "type", 1 }, { "decay", 11 }, { "predelay", 70 }, { "size", 100 }, { "damping", 35 }, { "lowcut", 300 }, { "mod", 90 }, { "mix", 50 } }),
         };
 
         //--- Pitch -------------------------------------------------------------------
@@ -506,9 +524,47 @@ namespace
     }
 }
 
+namespace
+{
+    /** Every effect preset named "[Model]: [Name]": what it is (its model, or the reverb's type, the delay's mode
+        ...) then what it's for, with the model's words taken out of the name ("Plate: Lead", not "Plate: Lead plate"). */
+    std::map<NodeType, std::vector<FactoryPreset>> named (std::map<NodeType, std::vector<FactoryPreset>> m)
+    {
+        static const std::set<NodeType> skip { NodeType::Amp, NodeType::TubeAmp, NodeType::Cab, NodeType::Nam, NodeType::Ir, NodeType::Synth,
+                                               NodeType::Sampler, NodeType::Send, NodeType::Return, NodeType::Gain, NodeType::Tuner, NodeType::Analyzer };
+        for (auto& [t, list] : m)
+        {
+            if (skip.count (t) > 0) continue;
+            auto node = Engine::makeNode (t);
+            auto* b = dynamic_cast<Block*> (node.get());
+            if (b == nullptr) continue;
+            for (auto& p : list)
+            {
+                auto label = b->modelLabel (&p.values);
+                if (label.isEmpty()) continue;
+                auto name = p.name;
+                // the model's own words out of the name (whole words), and "Bass: slap" -> "Bass - slap"
+                for (auto& w : juce::StringArray::fromTokens (label, " /", ""))
+                {
+                    if (w.length() < 3) continue;
+                    auto words = juce::StringArray::fromTokens (name, " ", "");
+                    if (words.size() <= 1) continue;
+                    words.removeString (w, true);
+                    name = words.joinIntoString (" ");
+                }
+                name = name.replace (": ", " - ").trim().trimCharactersAtStart ("-:( ").trim();
+                if (name.isEmpty() || name.equalsIgnoreCase (label)) name = "Classic";
+                name = name.substring (0, 1).toUpperCase() + name.substring (1);
+                p.name = label + ": " + name;
+            }
+        }
+        return m;
+    }
+}
+
 const std::vector<FactoryPreset>& factoryPresets (NodeType t)
 {
-    static const auto all = build();
+    static const auto all = named (build());
     static const std::vector<FactoryPreset> none;
     const auto it = all.find (t);
     return it != all.end() ? it->second : none;

@@ -1255,6 +1255,75 @@ std::unique_ptr<Node> Engine::createNode (NodeType type) const
     return nullptr;
 }
 
+std::unique_ptr<Node> Engine::makeNode (NodeType type)
+{
+    switch (type)
+    {
+        case NodeType::Chain: return std::make_unique<Chain>();
+        case NodeType::Split:
+        {
+            auto s = std::make_unique<Split>();
+            for (int i = 0; i < 2; ++i)
+            {
+                s->branches.push_back (std::make_unique<Split::Branch>());
+                s->branches.back()->level = 0.5f;
+            }
+            return s;
+        }
+        case NodeType::Nam:    return std::make_unique<NamBlock>();
+        case NodeType::Ir:     return std::make_unique<IrBlock>();
+        case NodeType::Gate:   return std::make_unique<GateBlock>();
+        case NodeType::Eq:     return std::make_unique<EqBlock>();
+        case NodeType::Gain:   return std::make_unique<GainBlock>();
+        case NodeType::Comp:      return std::make_unique<CompBlock>();
+        case NodeType::Limiter:   return std::make_unique<LimiterBlock>();
+        case NodeType::Expander:  return std::make_unique<ExpanderBlock>();
+        case NodeType::Transient: return std::make_unique<TransientBlock>();
+        case NodeType::Swell:     return std::make_unique<SwellBlock>();
+        case NodeType::Overdrive: return std::make_unique<OverdriveBlock>();
+        case NodeType::Distortion: return std::make_unique<DistortionBlock>();
+        case NodeType::BassDrive: return std::make_unique<BassDriveBlock>();
+        case NodeType::Amp:
+        {
+            return std::make_unique<AmpBlock>();
+        }
+        case NodeType::Cab:
+        {
+            return std::make_unique<CabBlock>();
+        }
+        case NodeType::Fuzz:      return std::make_unique<FuzzBlock>();
+        case NodeType::Boost:     return std::make_unique<BoostBlock>();
+        case NodeType::Crusher:   return std::make_unique<CrusherBlock>();
+        case NodeType::Punish:    return std::make_unique<PunishBlock>();
+        case NodeType::Motion:    return std::make_unique<MotionBlock>();
+        case NodeType::Wah:       return std::make_unique<WahBlock>();
+        case NodeType::Chorus:    return std::make_unique<ChorusBlock>();
+        case NodeType::Flanger:   return std::make_unique<FlangerBlock>();
+        case NodeType::Phaser:    return std::make_unique<PhaserBlock>();
+        case NodeType::Tremolo:   return std::make_unique<TremoloBlock>();
+        case NodeType::Vibe:      return std::make_unique<VibeBlock>();
+        case NodeType::Rotary:    return std::make_unique<RotaryBlock>();
+        case NodeType::Delay:     return std::make_unique<DelayBlock>();
+        case NodeType::Reverb:    return std::make_unique<ReverbBlock>();
+        case NodeType::Pitch:     return std::make_unique<PitchBlock>();
+        case NodeType::AcousticBody: return std::make_unique<AcousticBodyBlock>();
+        case NodeType::AcousticPre:  return std::make_unique<AcousticPreBlock>();
+        case NodeType::VoiceStrip:   return std::make_unique<VoiceStripBlock>();
+        case NodeType::DeEsser:      return std::make_unique<DeEsserBlock>();
+        case NodeType::PitchCorrect: return std::make_unique<PitchCorrectBlock>();
+        case NodeType::Harmonizer:   return std::make_unique<HarmonizerBlock>();
+        case NodeType::Tuner:     return std::make_unique<TunerBlock>();
+        case NodeType::Analyzer:  return std::make_unique<AnalyzerBlock>();
+        case NodeType::TubeAmp:   return std::make_unique<TubeAmpBlock>();
+        case NodeType::Send:      return std::make_unique<SendBlock>();
+        case NodeType::Return:    return std::make_unique<ReturnBlock>();
+        case NodeType::Synth:     return std::make_unique<SynthBlock>();
+        case NodeType::Sampler:   return std::make_unique<SamplerBlock>();
+        case NodeType::Plugin: break;
+    }
+    return nullptr;
+}
+
 std::unique_ptr<Node> Engine::createPlugin (const juce::PluginDescription& desc, juce::String& error)
 {
     trace ("loading plug-in: " + desc.name + " (" + desc.fileOrIdentifier + ")");

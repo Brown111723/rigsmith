@@ -113,6 +113,8 @@ public:
     Split* findOwnerSplit (const Chain& chain, int* branchIndex = nullptr) const;
 
     std::unique_ptr<Node> createNode (NodeType type) const;
+    /** A fresh block of a type, as it comes (no engine needed: preset names, menus). */
+    static std::unique_ptr<Node> makeNode (NodeType type);
     std::unique_ptr<Node> createPlugin (const juce::PluginDescription& desc, juce::String& error);
     /** Rebuilds a node (and anything inside it) from saved state. */
     std::unique_ptr<Node> createFromState (const juce::ValueTree&);

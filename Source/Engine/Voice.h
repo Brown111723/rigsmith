@@ -43,20 +43,30 @@ public:
     juce::String getDetail() const override { return getSpecs()[pBody].choices[getChoice (pBody)]; }
     Visual getVisual() const override { return Visual::Response; }
     float responseDb (double hz) const override;
-    enum { pBody, pResonance, pTop, pWidth, pMix, pLevel };
-    struct Shape { const char* name; float f[5], g[5], q[5]; float scoopHz, scoopDb, topDb, lpHz; bool octave; };
+    enum { pBody, pResonance, pTop, pWidth, pMix, pLevel, pAttack };
+    struct Shape { const char* name; float f[5], g[5], q[5]; float scoopHz, scoopDb, topDb, lpHz; bool octave; float irSec; };
     static const Shape& shape (int i);
     static int numShapes();
+    /** The body's impulse response as two mics would hear it (by the sound hole, at the 12th fret): the air
+        resonance, the top's modes and a dense ring of higher modes, each dying away at its own rate. */
+    static juce::AudioBuffer<float> bodyImpulse (const Shape&, double sampleRate, int seed);
+    ~AcousticBodyBlock() override;
 protected:
     void prepareImpl (double, int) override;
     void processImpl (juce::AudioBuffer<float>&, int) noexcept override;
 private:
     void design() noexcept;
-    Biquad res[2][5], scoop, top, pickup, lowCut, lp;
+    Biquad res[2][5], scoop, top, pickup, lowCut, lp, lowMid;
     dsp::OnePole exciteHp[2];
     dsp::PitchShifter octave;
     dsp::DelayBuffer octDelay;
     float makeup = 1, resGain = 1, sparkle = 0;
+    // the body: one convolver per shape, all loaded at prepare (switching shapes is instant, and never allocates)
+    std::unique_ptr<juce::dsp::ConvolutionMessageQueue> loader;
+    std::vector<std::unique_ptr<juce::dsp::Convolution>> bodies;
+    int lastShape = -1;
+    juce::AudioBuffer<float> wet, convBuf;
+    dsp::Follower fast, slow;   // the pick's attack against the note's body
     ChangeWatch watch;
 };
 

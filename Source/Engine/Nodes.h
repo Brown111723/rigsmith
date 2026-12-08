@@ -336,6 +336,11 @@ public:
     void unmodulate (int i) noexcept;
     bool isModulated (int i) const noexcept { return modulated[(size_t) i].load (std::memory_order_relaxed); }
     int indexOf (const juce::String& pid) const;
+    /** What it is, more exactly than its type: its model ("EMT 140 Plate", "Ibanez Tube Screamer"), or for the
+        Studio model its type or mode ("Plate", "Tape"). Read from these values where given (a preset's), else its own. */
+    juce::String modelLabel (const std::vector<std::pair<juce::String, float>>* values = nullptr) const;
+    /** The effect panel's title: "Reverb - Plate", "Overdrive - Ibanez Tube Screamer", "Compressor". */
+    juce::String panelTitle() const;
     juce::String formatValue (int i) const;
     virtual juce::String formatValue (int i, float v) const;
     /** Which parameters the panel shows as knobs, in order (empty: all of them, as declared). */

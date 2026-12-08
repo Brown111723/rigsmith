@@ -402,7 +402,7 @@ public:
     juce::String getDetail() const override { return formatValue (pDecay) + "  mix " + formatValue (pMix); }
     Visual getVisual() const override { return Visual::Reverb; }
     void getDecay (float& predelayMs, float& rt60, float& damping, float& size) const override;
-    enum { pType, pDecay, pPredelay, pSize, pDamping, pLowCut, pMod, pShimmer, pMix };
+    enum { pType, pDecay, pPredelay, pSize, pDamping, pLowCut, pMod, pShimmer, pMix, pShift, pFreeze };
 protected:
     void prepareImpl (double, int) override;
     void processImpl (juce::AudioBuffer<float>&, int) noexcept override;
@@ -411,7 +411,8 @@ private:
     dsp::DelayBuffer pre, lines[N];
     dsp::Diffuser diff[6];
     dsp::OnePole damp[N], lowCut;
-    dsp::PitchShifter shimmer;
+    dsp::PitchShifter shimmer, shimmer2;
+    dsp::OnePole shimHp, shimLp;
     dsp::Lfo mod[N];
     float lengths[N] {}, gains[N] {}, last[N] {}, shimmerFb = 0;
     ChangeWatch watch;

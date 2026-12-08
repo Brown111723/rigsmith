@@ -741,6 +741,37 @@ void Block::unmodulate (int i) noexcept
     effective[(size_t) i].store (getBase (i), std::memory_order_relaxed);
 }
 
+juce::String Block::modelLabel (const std::vector<std::pair<juce::String, float>>* vals) const
+{
+    auto valueOf = [&] (int i) -> float
+    {
+        if (vals != nullptr) for (auto& [k, v] : *vals) if (k == specs[(size_t) i].id) return v;
+        return vals != nullptr ? specs[(size_t) i].def : getBase (i);
+    };
+    auto choiceText = [&] (int i) -> juce::String
+    {
+        if (i < 0 || specs[(size_t) i].choices.isEmpty()) return {};
+        return specs[(size_t) i].choices[juce::jlimit (0, specs[(size_t) i].choices.size() - 1, juce::roundToInt (valueOf (i)))];
+    };
+    const int mi = indexOf ("model");
+    // the "kind" choice a type has: a reverb's type, a delay's, chorus's, pitch's or Punish's mode
+    int ki = indexOf ("type");
+    const auto t = getType();
+    if (ki < 0 && (t == NodeType::Delay || t == NodeType::Chorus || t == NodeType::Pitch || t == NodeType::Punish)) ki = indexOf ("mode");
+    const int modelIdx = mi >= 0 ? juce::roundToInt (valueOf (mi)) : 0;
+    if (ki >= 0 && (mi < 0 || modelIdx == 0)) return choiceText (ki);
+    return choiceText (mi);
+}
+
+juce::String Block::panelTitle() const
+{
+    const auto kind = builtInShortName (getType());
+    const auto label = modelLabel();
+    if (kind.isEmpty()) return getName();
+    if (label.isEmpty() || label == "Studio" || label.equalsIgnoreCase (kind)) return kind;
+    return kind + " - " + label;
+}
+
 int Block::indexOf (const juce::String& pid) const
 {
     for (size_t i = 0; i < specs.size(); ++i)

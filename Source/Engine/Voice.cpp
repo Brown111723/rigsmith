@@ -171,14 +171,14 @@ float scaleStep (float midiInScale, int key, int scale, int steps) noexcept
 namespace
 {
 const AcousticBodyBlock::Shape shapes[] {
-    //  name               resonances (Hz)                       gains (dB)                 Q                       scoop      top  lp     octave
-    { "Dreadnought",    { 98, 190, 390, 1200, 2600 },  { 8, 6, 3, 2, 3 },   { 4, 5, 6, 4, 3 },   650, -6, 7, 16000, false },
-    { "Jumbo",          { 85, 165, 320, 1000, 2400 },  { 8, 6, 4, 2, 3 },   { 4, 5, 6, 4, 3 },   600, -5, 6, 15000, false },
-    { "Small body (OM)",{ 120, 230, 450, 1500, 3000 }, { 5, 6, 4, 3, 3 },   { 4, 5, 6, 4, 3 },   800, -4, 6, 17000, false },
-    { "Parlour",        { 140, 260, 520, 1700, 3200 }, { 4, 5, 5, 3, 2 },   { 3, 5, 6, 4, 3 },   900, -3, 5, 14000, false },
-    { "Classical (nylon)", { 95, 200, 400, 900, 2000 },{ 6, 6, 4, 2, 1 },   { 4, 5, 5, 4, 3 },   700, -3, 2, 7000,  false },
-    { "12-string",      { 98, 190, 390, 1200, 2600 },  { 7, 5, 3, 2, 3 },   { 4, 5, 6, 4, 3 },   650, -6, 8, 17000, true  },
-    { "Resonator",      { 110, 600, 1100, 2200, 3500 },{ 3, 4, 6, 5, 4 },   { 3, 2, 3, 3, 3 },   0,    0, 2, 9000,  false },
+    //  name               resonances (Hz): air, then the top     gains (dB)              Q                       scoop      top  lp     octave  IR (s)
+    { "Dreadnought",    { 98, 190, 390, 1200, 2600 },  { 8, 6, 3, 2, 3 },   { 4, 5, 6, 4, 3 },   650, -6, 7, 16000, false, 0.30f },
+    { "Jumbo",          { 85, 165, 320, 1000, 2400 },  { 8, 6, 4, 2, 3 },   { 4, 5, 6, 4, 3 },   600, -5, 6, 15000, false, 0.34f },
+    { "Small body (OM)",{ 120, 230, 450, 1500, 3000 }, { 5, 6, 4, 3, 3 },   { 4, 5, 6, 4, 3 },   800, -4, 6, 17000, false, 0.24f },
+    { "Parlour",        { 140, 260, 520, 1700, 3200 }, { 4, 5, 5, 3, 2 },   { 3, 5, 6, 4, 3 },   900, -3, 5, 14000, false, 0.20f },
+    { "Classical (nylon)", { 95, 200, 400, 900, 2000 },{ 6, 6, 4, 2, 1 },   { 4, 5, 5, 4, 3 },   700, -3, 2, 7000,  false, 0.28f },
+    { "12-string",      { 98, 190, 390, 1200, 2600 },  { 7, 5, 3, 2, 3 },   { 4, 5, 6, 4, 3 },   650, -6, 8, 17000, true,  0.30f },
+    { "Resonator",      { 110, 600, 1100, 2200, 3500 },{ 3, 4, 6, 5, 4 },   { 3, 2, 3, 3, 3 },   0,    0, 2, 9000,  false, 0.45f },
 };
 }
 
@@ -195,22 +195,98 @@ static juce::StringArray shapeNames()
 AcousticBodyBlock::AcousticBodyBlock()
     : Block (NodeType::AcousticBody, {
         Choice ("body", "Body", shapeNames(), 0),
-        P ("resonance", "Body Resonance", 0.0f, 100.0f, 60.0f, "%").rand (30.0f, 85.0f),
+        P ("resonance", "Body", 0.0f, 100.0f, 60.0f, "%").rand (30.0f, 85.0f),
         P ("top", "Top Sparkle", 0.0f, 10.0f, 5.0f).rand (3.0f, 8.0f),
         P ("width", "Width", 0.0f, 100.0f, 40.0f, "%").rand (0.0f, 80.0f),
         P ("mix", "Mix", 0.0f, 100.0f, 100.0f, "%").rand (70.0f, 100.0f),
-        P ("level", "Level", -24.0f, 12.0f, 0.0f, "dB") })
+        P ("level", "Level", -24.0f, 12.0f, 0.0f, "dB"),
+        P ("attack", "Pick Attack", 0.0f, 100.0f, 50.0f, "%").rand (30.0f, 80.0f) }),
+      loader (std::make_unique<juce::dsp::ConvolutionMessageQueue>())
 {
 }
 
-void AcousticBodyBlock::prepareImpl (double sr, int)
+AcousticBodyBlock::~AcousticBodyBlock()
+{
+    bodies.clear();
+    loader.reset();
+}
+
+juce::AudioBuffer<float> AcousticBodyBlock::bodyImpulse (const Shape& s, double sr, int seed)
+{
+    // An acoustic body heard through two mics. Its modes: the air (Helmholtz) resonance and the top's first
+    // modes, strong and slow; then dozens of higher plate and back modes, packed closer the higher they go and
+    // dying faster - the ring that makes a strummed chord sound like wood, not a filter.
+    const int len = (int) (s.irSec * sr);
+    juce::AudioBuffer<float> ir (2, len);
+    ir.clear();
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        juce::Random r (seed * 977 + ch * 131 + 17);
+        auto* d = ir.getWritePointer (ch);
+        d[0] = ch == 0 ? 0.55f : 0.45f;   // the direct sound: the string, the attack
+        auto mode = [&] (double f, double amp, double t60)
+        {
+            if (f >= sr * 0.45) return;
+            const double w = juce::MathConstants<double>::twoPi * f / sr, k = -6.907755 / (t60 * sr);
+            const double ph = r.nextDouble() * juce::MathConstants<double>::twoPi;
+            // a soft onset (a mode takes a cycle or so to speak)
+            const int on = juce::jmax (1, (int) (sr / f * 0.5));
+            for (int i = 0; i < len; ++i)
+                d[i] += (float) (amp * std::sin (w * i + ph) * std::exp (k * i) * juce::jmin (1.0, (double) i / on));
+        };
+        // the air and the top: as the shape says, a little different at each mic
+        for (int m = 0; m < 5; ++m)
+        {
+            const double f = s.f[m] * (1.0 + (r.nextDouble() - 0.5) * 0.03 + (ch == 1 ? 0.012 * m : 0.0));
+            const double amp = std::pow (10.0, s.g[m] / 20.0) * 0.06 * (ch == 1 && m == 0 ? 0.6 : 1.0);   // less air at the fretboard mic
+            mode (f, amp, 0.05 + 0.45 * s.q[m] / 6.0 * (m == 0 ? 1.0 : 0.6));
+        }
+        // the dense ring above
+        const int dense = 90;
+        for (int m = 0; m < dense; ++m)
+        {
+            const double f = 250.0 * std::pow (7000.0 / 250.0, std::pow (r.nextDouble(), 0.8));
+            const double t60 = juce::jlimit (0.015, (double) s.irSec, 0.16 * std::pow (300.0 / f, 0.55));
+            const double tilt = std::pow (f / 1000.0, -0.35) * (f > s.lpHz ? 0.2 : 1.0);
+            const double amp = 0.022 * tilt * (0.3 + r.nextDouble()) * (r.nextBool() ? 1.0 : -1.0);
+            mode (f, amp, t60);
+        }
+        // the end faded, no click
+        const int fade = juce::jmin (len / 4, (int) (0.03 * sr));
+        for (int i = 0; i < fade; ++i) d[len - 1 - i] *= (float) i / (float) fade;
+    }
+    // level: the same energy as the dry signal
+    float e = 0;
+    for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < len; ++i) e += ir.getSample (ch, i) * ir.getSample (ch, i);
+    if (e > 0) ir.applyGain (1.0f / std::sqrt (e / 2.0f));
+    return ir;
+}
+
+void AcousticBodyBlock::prepareImpl (double sr, int blockSize)
 {
     for (auto& side : res) for (auto& b : side) b.reset();
-    for (auto* b : { &scoop, &top, &pickup, &lowCut, &lp }) b->reset();
+    for (auto* b : { &scoop, &top, &pickup, &lowCut, &lp, &lowMid }) b->reset();
     for (auto& e : exciteHp) { e.reset(); e.setCutoff (sr, 4500.0); }
     octave.prepare (sr, 40.0f);
     octave.ratio = 2.0f;
     octDelay.prepare ((int) (sr * 0.03));
+    fast.set (sr, 1.0, 40.0);
+    slow.set (sr, 25.0, 250.0);
+    wet.setSize (2, juce::jmax (1, blockSize), false, false, true);
+    convBuf.setSize (2, juce::jmax (1, blockSize), false, false, true);
+    // every body's convolver, its IR made now (not on the audio thread)
+    if ((int) bodies.size() != numShapes())
+    {
+        bodies.clear();
+        for (int i = 0; i < numShapes(); ++i) bodies.push_back (std::make_unique<juce::dsp::Convolution> (juce::dsp::Convolution::NonUniform { 256 }, *loader));
+    }
+    for (int i = 0; i < numShapes(); ++i)
+    {
+        bodies[(size_t) i]->prepare ({ sr, (juce::uint32) juce::jmax (1, blockSize), 2 });
+        bodies[(size_t) i]->loadImpulseResponse (bodyImpulse (shape (i), sr, 31 + i), sr, juce::dsp::Convolution::Stereo::yes,
+                                                 juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
+    }
+    lastShape = -1;
     watch.invalidate();
 }
 
@@ -219,18 +295,19 @@ void AcousticBodyBlock::design() noexcept
     const auto& s = shape (getChoice (pBody));
     const double sr = sampleRate;
     const float amount = get (pResonance) / 60.0f;
-    const float spread = get (pWidth) * 0.0004f;   // up to +-4 % between the sides: a wider, roomier body
+    const float spread = get (pWidth) * 0.0004f;
     for (int side = 0; side < 2; ++side)
         for (int k = 0; k < 5; ++k)
-            res[side][k].setPeak (sr, s.f[k] * (1.0f + (side == 0 ? -spread : spread) * (float) (k + 1)), s.q[k], s.g[k] * amount);
+            res[side][k].setPeak (sr, s.f[k] * (1.0f + (side == 0 ? -spread : spread) * (float) (k + 1)), s.q[k], s.g[k] * amount * 0.5f);
     if (s.scoopHz > 0) scoop.setPeak (sr, s.scoopHz, 0.8, s.scoopDb); else scoop.setIdentity();
-    top.setHighShelf (sr, 5500.0, s.topDb * get (pTop) / 5.0f);
-    pickup.setPeak (sr, 2600.0, 1.2, -4.0);          // a magnetic pickup's resonant hump, taken down
-    lowCut.setHighPass (sr, 70.0, 0.7);
+    top.setHighShelf (sr, 5000.0, s.topDb * get (pTop) / 5.0f + 2.0f);
+    // undo the magnetic pickup: its resonant hump and its low-mid weight, which no acoustic has
+    pickup.setPeak (sr, 2800.0, 1.1, -7.0);
+    lowMid.setPeak (sr, 280.0, 0.9, -3.5);
+    lowCut.setHighPass (sr, 75.0, 0.7);
     lp.setLowPass (sr, juce::jmin ((double) s.lpHz, sr * 0.45), 0.7);
-    sparkle = get (pTop) * 0.05f;
+    sparkle = get (pTop) * 0.06f;
 
-    // level: the body's boost over a guitar's spectrum, made up so the knobs change the tone, not the volume
     double sum = 0, wsum = 0;
     for (double f = 80.0; f < 6000.0; f *= 1.12)
     {
@@ -244,7 +321,7 @@ void AcousticBodyBlock::design() noexcept
 float AcousticBodyBlock::responseDb (double hz) const
 {
     const double sr = sampleRate > 0 ? sampleRate : 48000.0;
-    double db = magOf (scoop, hz, sr) + magOf (top, hz, sr) + magOf (pickup, hz, sr) + magOf (lowCut, hz, sr) + magOf (lp, hz, sr);
+    double db = magOf (scoop, hz, sr) + magOf (top, hz, sr) + magOf (pickup, hz, sr) + magOf (lowCut, hz, sr) + magOf (lp, hz, sr) + magOf (lowMid, hz, sr);
     for (int k = 0; k < 5; ++k) db += magOf (res[0][k], hz, sr);
     return (float) db;
 }
@@ -252,41 +329,72 @@ float AcousticBodyBlock::responseDb (double hz) const
 void AcousticBodyBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
 {
     if (watch.changed ({ (float) getChoice (pBody), get (pResonance), get (pTop), get (pWidth) })) design();
-    const auto& s = shape (getChoice (pBody));
-    float dg, wg;
-    {
-        const float m = get (pMix) * 0.01f;
-        dg = 1.0f - m; wg = m;
-    }
+    const int si = juce::jlimit (0, numShapes() - 1, getChoice (pBody));
+    const auto& s = shape (si);
+    if (si != lastShape && juce::isPositiveAndBelow (si, (int) bodies.size())) { bodies[(size_t) si]->reset(); lastShape = si; }
+    const float mixAmt = get (pMix) * 0.01f;
     const float level = dbToGain (get (pLevel));
+    const float body = get (pResonance) * 0.01f;
+    const float width = get (pWidth) * 0.01f;
+    const float atk = get (pAttack) * 0.01f;
     auto* l = b.getWritePointer (0);
     auto* r = b.getWritePointer (1);
     const float inPk = peak2 (l, r, n);
     const float octD = (float) (sampleRate * 0.008);
+    if (wet.getNumSamples() < n || convBuf.getNumSamples() < n) return;   // never: sized at prepare
+    auto* wl = wet.getWritePointer (0);
+    auto* wr = wet.getWritePointer (1);
+    // 1. the electric's pickup undone, the low end cleaned, the octave strings added; then the pick's attack
+    //    brought forward and the electric's long sustain held back (an acoustic's notes bloom and die faster)
     for (int i = 0; i < n; ++i)
     {
         const float m = 0.5f * (l[i] + r[i]);
-        float base = lowCut.process (pickup.process (m, 0), 0);
+        float x = lowMid.process (lowCut.process (pickup.process (m, 0), 0), 0);
         if (s.octave)
         {
-            // the octave strings: an octave up, a touch late and quieter, as the second string of each pair
-            octDelay.push (octave.process (base));
-            base += 0.35f * octDelay.read (octD);
+            octDelay.push (octave.process (x));
+            x += 0.35f * octDelay.read (octD);
         }
-        float y[2];
+        const float a = std::abs (x);
+        const float ef = fast.process (a), es = slow.process (a);
+        const float ratio = (ef + 1.0e-5f) / (es + 1.0e-5f);
+        const float shape2 = juce::jlimit (0.45f, 2.2f, std::pow (ratio, 0.35f + 0.9f * atk));
+        x *= shape2;
+        wl[i] = wr[i] = x;
+    }
+    // 2. the body: the convolver (two mics), blended over the resonant EQ by the Body knob
+    if (juce::isPositiveAndBelow (si, (int) bodies.size()))
+    {
+        auto& conv = convBuf;
+        conv.copyFrom (0, 0, wet, 0, 0, n);
+        conv.copyFrom (1, 0, wet, 1, 0, n);
+        juce::dsp::AudioBlock<float> blk (conv.getArrayOfWritePointers(), 2, (size_t) n);
+        bodies[(size_t) si]->process (juce::dsp::ProcessContextReplacing<float> (blk));
+        const float c = 0.35f + 0.65f * body;
+        for (int i = 0; i < n; ++i)
+        {
+            // width: the two mics apart (M/S)
+            const float mid = 0.5f * (conv.getSample (0, i) + conv.getSample (1, i)), side = 0.5f * (conv.getSample (0, i) - conv.getSample (1, i)) * (0.3f + 1.7f * width);
+            wl[i] = wl[i] * (1.0f - c) * 0.6f + (mid + side) * c;
+            wr[i] = wr[i] * (1.0f - c) * 0.6f + (mid - side) * c;
+        }
+    }
+    // 3. the voicing: the body's EQ, its scoop and top, the string sparkle, levelled
+    for (int i = 0; i < n; ++i)
+    {
+        float y[2] { wl[i], wr[i] };
         for (int ch = 0; ch < 2; ++ch)
         {
-            float v = base;
+            float v = y[ch];
             for (int k = 0; k < 5; ++k) v = res[ch][k].process (v, ch);
             v = scoop.process (v, ch);
             v = top.process (v, ch);
-            // a little harmonic sparkle on the top strings, where a pickup is dull
             const float hi = exciteHp[ch].hp (v);
-            v += sparkle * dsp::fastTanh (hi * 4.0f) * 0.25f;
-            y[ch] = lp.process (v, ch) * makeup;
+            v += sparkle * dsp::fastTanh (hi * 4.0f) * 0.3f;
+            y[ch] = lp.process (v, ch) * makeup * 0.42f;   // the attack and the body's ring: back to the level that went in
         }
-        l[i] = (l[i] * dg + y[0] * wg) * level;
-        r[i] = (r[i] * dg + y[1] * wg) * level;
+        l[i] = (l[i] * (1.0f - mixAmt) + y[0] * mixAmt) * level;
+        r[i] = (r[i] * (1.0f - mixAmt) + y[1] * mixAmt) * level;
     }
     updateMeters (inPk, peak2 (l, r, n), 0.0f);
 }

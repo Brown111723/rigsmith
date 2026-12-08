@@ -1284,7 +1284,9 @@ ReverbBlock::ReverbBlock()
         P ("lowcut", "Low Cut", 20.0f, 1000.0f, 150.0f, "Hz").mid (150.0f).rand (80.0f, 300.0f),
         P ("mod", "Modulation", 0.0f, 100.0f, 30.0f, "%").rand (10.0f, 50.0f),
         P ("shimmer", "Shimmer", 0.0f, 100.0f, 0.0f, "%").rand (0.0f, 40.0f),
-        P ("mix", "Mix", 0.0f, 100.0f, 25.0f, "%").rand (12.0f, 40.0f) })
+        P ("mix", "Mix", 0.0f, 100.0f, 25.0f, "%").rand (12.0f, 40.0f),
+        Choice ("shift", "Shimmer pitch", { "Octave up", "Fifth up", "Octave + fifth", "Octave down" }, 0),
+        Toggle ("freeze", "Freeze", false) })
 {
 }
 
@@ -1305,10 +1307,11 @@ void ReverbBlock::updateLines()
     const float sr = (float) sampleRate;
     const float rt = get (pDecay);
     const float dampHz = 16000.0f * std::pow (0.1f, get (pDamping) * 0.01f);
+    const bool frozen = get (pFreeze) > 0.5f;
     for (int i = 0; i < N; ++i)
     {
         lengths[i] = baseMs[i] * scale * 0.001f * sr;
-        gains[i] = std::pow (10.0f, -3.0f * lengths[i] / (rt * sr));
+        gains[i] = frozen ? 0.9995f : std::pow (10.0f, -3.0f * lengths[i] / (rt * sr));
         damp[i].setCutoff (sampleRate, dampHz * (type == 2 ? 1.6f : 1.0f));
     }
     static const float diffMs[6] = { 4.77f, 3.59f, 12.73f, 9.3f, 1.1f, 1.7f };
@@ -1327,6 +1330,9 @@ void ReverbBlock::prepareImpl (double sr, int)
     for (auto& d : diff) d.prepare ((int) (sr * 0.03));
     shimmer.prepare (sr, 60.0f);
     shimmer.ratio = 2.0f;
+    shimmer2.prepare (sr, 70.0f);
+    shimmer2.ratio = 1.5f;
+    shimHp.reset(); shimLp.reset();
     for (int i = 0; i < N; ++i) { mod[i].setRate (sr, 0.3 + 0.17 * i); mod[i].phase = i / (double) N; damp[i].reset(); last[i] = 0; }
     lowCut.reset();
     shimmerFb = 0;
@@ -1336,8 +1342,14 @@ void ReverbBlock::prepareImpl (double sr, int)
 
 void ReverbBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
 {
-    if (watch.changed ({ get (pType), get (pDecay), get (pSize), get (pDamping), get (pLowCut) }))
+    if (watch.changed ({ get (pType), get (pDecay), get (pSize), get (pDamping), get (pLowCut), get (pFreeze) }))
         updateLines();
+    // the shimmer's interval; its loop kept clean (no mud under it, no fizz over it)
+    const int shift = getChoice (pShift);
+    shimmer.ratio = shift == 1 ? 1.5f : shift == 3 ? 0.5f : 2.0f;
+    shimHp.setCutoff (sampleRate, shift == 3 ? 60.0f : 280.0f);
+    shimLp.setCutoff (sampleRate, 9000.0f);
+    const bool frozen = get (pFreeze) > 0.5f;
 
     const int type = getChoice (pType);
     const float sr = (float) sampleRate;
@@ -1352,7 +1364,7 @@ void ReverbBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
     auto* R = b.getWritePointer (1);
     for (int i = 0; i < n; ++i)
     {
-        pre.push (0.5f * (L[i] + R[i]));
+        pre.push (frozen ? 0.0f : 0.5f * (L[i] + R[i]));   // frozen: nothing new goes in, the tail holds
         float x = lowCut.hp (pre.readInt (preSamples));
         for (int d = 0; d < numDiff; ++d) x = diff[d].process (x);
         x += shimmerFb * juce::jmin (0.6f, shim);
@@ -1370,7 +1382,14 @@ void ReverbBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
 
         const float wl = (o[0] - o[2] + o[4] - o[6] + 0.5f * (o[1] + o[5])) * 0.45f;
         const float wr = (o[1] - o[3] + o[5] - o[7] + 0.5f * (o[2] + o[6])) * 0.45f;
-        shimmerFb = shim > 0.0f ? shimmer.process (0.5f * (wl + wr)) : 0.0f;
+        if (shim > 0.0f)
+        {
+            const float src = 0.5f * (wl + wr);
+            float s2 = shimmer.process (src);
+            if (shift == 2) s2 = 0.65f * s2 + 0.55f * shimmer2.process (src);   // octave and fifth together
+            shimmerFb = shimLp.lp (shimHp.hp (s2));
+        }
+        else shimmerFb = 0.0f;
 
         L[i] = L[i] * dg + wl * wg;
         R[i] = R[i] * dg + wr * wg;

@@ -905,6 +905,7 @@ int auditKnobs (bool verbose)
                     if (t == NodeType::Eq)
                         for (auto id : { "low", "mid", "high" }) { const int g = probe->indexOf (id); if (g >= 0 && g != k) v[(size_t) g] = 6.0f; }
                     if (pedal != nullptr && k != PedalBlock::pMid) v[(size_t) PedalBlock::pMid] = juce::jmax (v[(size_t) PedalBlock::pMid], 8.0f);
+                    if (t == NodeType::Reverb && id == "shift") { const int sh = probe->indexOf ("shimmer"); if (sh >= 0) v[(size_t) sh] = 60.0f; }
                     if (t == NodeType::Harmonizer && k != HarmonizerBlock::pVoice2) v[(size_t) HarmonizerBlock::pVoice2] = 2.0f;
                     if (t == NodeType::AcousticPre)
                     {
