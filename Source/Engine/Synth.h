@@ -55,11 +55,17 @@ struct BankEntry
     int frames = 0, frameLen = 0;  // tables
     const char* data = nullptr;
     size_t size = 0;
+    int designed = -1;             // made in code (Designed.cpp): which one
     juce::String ref() const { return category + "/" + name; }
 };
 const std::vector<BankEntry>& banks();
 const BankEntry* findBank (const juce::String& ref);
 juce::StringArray bankCategories (bool samples);
+/** A bank sample's audio (stereo): recorded ones decoded, designed ones rendered (once, then cached). */
+bool readBankAudio (const BankEntry&, juce::AudioBuffer<float>& out, double& rate);
+/** The designed sources (Designed.cpp): appended to banks(); a designed table's frames. */
+void designedEntries (std::vector<BankEntry>& out);
+std::vector<std::vector<float>> designedTable (int index);
 } // namespace keys
 
 //==============================================================================

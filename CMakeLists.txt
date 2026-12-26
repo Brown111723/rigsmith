@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(Rigsmith VERSION 0.32.1 LANGUAGES C CXX)
+project(Rigsmith VERSION 0.33.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -119,6 +119,7 @@ target_sources(Rigsmith PRIVATE
     Source/Engine/Tuner.cpp
     Source/Engine/Fx.cpp
     Source/Engine/Motion.cpp
+    Source/Engine/Designed.cpp
     Source/Engine/StylePresets.cpp
     Source/Engine/Synth.cpp
     Source/Engine/Engines.cpp
@@ -245,6 +246,7 @@ if(RIGSMITH_TESTS)
         Source/Engine/Tuner.cpp
         Source/Engine/Fx.cpp
         Source/Engine/Motion.cpp
+        Source/Engine/Designed.cpp
         Source/Engine/StylePresets.cpp
         Source/Engine/Synth.cpp
         Source/Engine/Engines.cpp

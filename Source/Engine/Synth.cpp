@@ -308,7 +308,7 @@ const std::vector<BankEntry>& banks()
         std::vector<BankEntry> out;
         const char* p = RigFonts::KeysmithBanks_bin;
         const size_t n = (size_t) RigFonts::KeysmithBanks_binSize;
-        if (n < 8 || std::memcmp (p, "KSB1", 4) != 0) return out;
+        if (n < 8 || std::memcmp (p, "KSB1", 4) != 0) { designedEntries (out); return out; }
         size_t at = 4;
         auto u8 = [&] { return (int) (unsigned char) p[at++]; };
         auto u16 = [&] { const int v = (int) (unsigned char) p[at] | ((int) (unsigned char) p[at + 1] << 8); at += 2; return v; };
@@ -338,6 +338,7 @@ const std::vector<BankEntry>& banks()
             if (at > n) break;
             out.push_back (e);
         }
+        designedEntries (out);   // and the ones made in code
         return out;
     }();
     return all;
@@ -362,6 +363,12 @@ static std::shared_ptr<const Wavetable> bankTable (const BankEntry& e)
     static std::map<juce::String, std::shared_ptr<const Wavetable>> cache;
     const std::lock_guard<std::mutex> g (m);
     if (auto it = cache.find (e.ref()); it != cache.end()) return it->second;
+    if (e.designed >= 0)
+    {
+        auto t = Wavetable::fromFrames (e.name, designedTable (e.designed));
+        cache[e.ref()] = t;
+        return t;
+    }
     std::vector<std::vector<float>> frames ((size_t) e.frames, std::vector<float> ((size_t) e.frameLen));
     const auto* s = reinterpret_cast<const unsigned char*> (e.data);
     for (int f = 0; f < e.frames; ++f)
@@ -946,16 +953,9 @@ bool SamplerBlock::loadBankSample (const juce::String& ref)
 {
     const auto* e = keys::findBank (ref);
     if (e == nullptr || ! e->sample) return false;
-    juce::FlacAudioFormat flac;
-    std::unique_ptr<juce::AudioFormatReader> r (flac.createReaderFor (new juce::MemoryInputStream (e->data, e->size, false), true));
-    if (r == nullptr || r->lengthInSamples < 32) return false;
-    const int len = (int) r->lengthInSamples;
     auto s = std::make_shared<Sample>();
     s->name = e->name;
-    s->rate = r->sampleRate > 0 ? r->sampleRate : 32000.0;
-    s->data.setSize (2, len);
-    r->read (&s->data, 0, len, 0, true, true);
-    if (r->numChannels < 2) s->data.copyFrom (1, 0, s->data, 0, 0, len);
+    if (! keys::readBankAudio (*e, s->data, s->rate) || s->data.getNumSamples() < 32) return false;
     auto done = finishSample (s);
     keep.push_back (done);
     loaded.store (done.get());
@@ -1382,11 +1382,10 @@ bool SynthBlock::loadBankSample (const juce::String& ref, int o)
 {
     const auto* e = keys::findBank (ref);
     if (e == nullptr || ! e->sample) return false;
-    juce::FlacAudioFormat flac;
-    std::unique_ptr<juce::AudioFormatReader> r (flac.createReaderFor (new juce::MemoryInputStream (e->data, e->size, false), true));
-    if (r == nullptr) return false;
-    auto s = readSample (*r, e->name, (int) r->lengthInSamples);
-    if (s == nullptr) return false;
+    auto raw = std::make_shared<SamplerBlock::Sample>();
+    raw->name = e->name;
+    if (! keys::readBankAudio (*e, raw->data, raw->rate) || raw->data.getNumSamples() < 32) return false;
+    auto s = finishSample (raw);
     o = juce::jlimit (0, 1, o);
     keepSmp.push_back (s);
     smpLoaded[(size_t) o].store (s.get());
@@ -1477,9 +1476,9 @@ bool SynthBlock::stretchSample (int o, float factor, float windowSeconds)
     {
         if (const auto* e = keys::findBank (ref.substring (5)); e != nullptr && e->sample)
         {
-            juce::FlacAudioFormat flac;
-            std::unique_ptr<juce::AudioFormatReader> r (flac.createReaderFor (new juce::MemoryInputStream (e->data, e->size, false), true));
-            if (r != nullptr) src = readSample (*r, e->name, (int) r->lengthInSamples);
+            auto raw = std::make_shared<SamplerBlock::Sample>();
+            raw->name = e->name;
+            if (keys::readBankAudio (*e, raw->data, raw->rate) && raw->data.getNumSamples() >= 32) src = finishSample (raw);
         }
     }
     else if (ref.startsWith ("factory:"))

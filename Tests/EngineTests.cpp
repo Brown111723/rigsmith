@@ -184,6 +184,24 @@ int main (int argc, char** argv)
         if (juce::String (argv[a]) == "--audit") return runAudit (models);
         if (juce::String (argv[a]) == "--knobs") return auditKnobs (true);
         if (juce::String (argv[a]) == "--calibrate-amps") return runCalibrateAmps();
+        if (juce::String (argv[a]) == "--designed")
+        {
+            // every designed sound to <dir>/<Category> - <Name>.wav (for listening)
+            const juce::File dir (argv[a + 1]);
+            dir.createDirectory();
+            for (auto& e : keys::banks())
+            {
+                if (e.designed < 0 || ! e.sample) continue;
+                juce::AudioBuffer<float> b; double rate = 0;
+                if (! keys::readBankAudio (e, b, rate)) continue;
+                auto f = dir.getChildFile (juce::File::createLegalFileName (e.category + " - " + e.name + ".wav"));
+                f.deleteFile();
+                juce::WavAudioFormat wav;
+                std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (f), rate, 2, 16, {}, 0));
+                if (w != nullptr) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+            }
+            return 0;
+        }
         if (juce::String (argv[a]) == "--keysdemo") return runKeysDemo (juce::File (argv[a + 1]), argv[a + 2]);
         if (juce::String (argv[a]) == "--calibrate-keys") return runCalibrateKeys (juce::File (argv[a + 1]));
         if (juce::String (argv[a]) == "--keys") { const auto bad = checkKeysLibrary (true); std::printf ("%s\n", bad.toRawUTF8()); return bad.isEmpty() ? 0 : 1; }
@@ -694,6 +712,33 @@ int main (int argc, char** argv)
         CHECK (two.loadBankSample ("Strings/Violins", 1) && two.isSampleOsc (1) && ! two.isSampleOsc (0), "oscillator B a sample, A a wavetable");
         SynthBlock back; back.fromState (two.toState());
         CHECK (back.isSampleOsc (1) && back.sampleFor (1) != nullptr && back.sampleFor (1)->name == "Violins", "...and saved that way");
+    }
+
+    // the designed sources (v0.33): every table builds and every sound renders - finite, audible, a sane length
+    {
+        int tables = 0, sounds = 0;
+        juce::String bad;
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        for (auto& e : keys::banks())
+        {
+            if (e.designed < 0) continue;
+            if (! e.sample)
+            {
+                ++tables;
+                SynthBlock sy;
+                if (! sy.loadBankTable (e.ref(), 0)) bad << e.ref() << " ";
+                continue;
+            }
+            ++sounds;
+            juce::AudioBuffer<float> b; double rate = 0;
+            const bool ok = keys::readBankAudio (e, b, rate);
+            bool finite = ok;
+            if (ok) for (int c = 0; c < b.getNumChannels(); ++c) for (int i = 0; i < b.getNumSamples(); ++i) finite = finite && std::isfinite (b.getSample (c, i));
+            const float pk = ok ? b.getMagnitude (0, b.getNumSamples()) : 0.0f;
+            if (! finite || pk < 0.5f || b.getNumSamples() < 2400 || b.getNumSamples() > 48000 * 12) bad << e.ref() << " ";
+        }
+        std::printf ("    %d designed tables, %d designed sounds in %.1f s\n", tables, sounds, (juce::Time::getMillisecondCounterHiRes() - t0) * 0.001);
+        CHECK (bad.isEmpty() && tables >= 90 && sounds >= 90, "the designed sources: " + juce::String (tables) + " wavetables and " + juce::String (sounds) + " sounds, all made in code (bad: " + bad + ")");
     }
 
     // Motion (v0.32, after VAST): an old rig's Motion sounds as it did; every IR builds; echoes and space leave

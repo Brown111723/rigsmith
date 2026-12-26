@@ -38,10 +38,18 @@ BANK_SAMPLES = {
                  "Anvil", "Bowed Metal", "Metal Scrape", "Machine Hum", "Piston Loop", "Steam Hiss", "Rust Drone", "Riser", "Downlifter",
                  "Impact", "Sub Drop", "Glitch", "Choir Ah", "Choir Oo", "Breath Pad"],
 }
+# the designed sources (Source/Engine/Designed.cpp): read from there, so there is one list
+def _designed():
+    src = open(os.path.join(ROOT, "Source", "Engine", "Designed.cpp")).read()
+    for kind, cat, name in re.findall(r'\b([TS]) \("([^"]+)", "([^"]+)"', src):
+        (BANK_TABLES if kind == "T" else BANK_SAMPLES).setdefault(cat, []).append(name)
+_designed()
+
 FILTERS = ["LP 12", "LP 24", "Band", "HP 12", "Notch", "Off", "LP 6", "HP 24", "Band 24", "Peak", "Ladder", "Comb +", "Comb -",
            "Vowel A", "Vowel E", "Vowel I", "Vowel O", "Vowel U", "Phaser"]
 MOTION = ["Pulse 8ths", "Pulse 16ths", "Trance Gate", "Dotted", "Offbeat", "Gallop", "Stutter", "Heartbeat", "Swell", "Ramp Down",
-          "Broken", "Machine", "Triplet Feel", "Sparse"]
+          "Broken", "Machine", "Triplet Feel", "Sparse", "Four on Floor", "Clave 3-2", "Tresillo", "Djent Chug", "Blast", "War March",
+          "Ostinato", "Glitch", "Half Time", "Build"]
 
 CATEGORIES = [  # (code, name, target)
     ("IND", "Industrial & Mechanical", 35), ("CIN", "Cinematic & Hybrid", 35), ("MET", "Metal & Heavy Rock", 35),
