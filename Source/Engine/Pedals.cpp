@@ -375,7 +375,8 @@ static juce::StringArray modelNames (NodeType t)
 
 PedalBlock::PedalBlock (NodeType t)
     : DriveBase (t, {
-        P ("drive", "Drive", 0.0f, 10.0f, 5.0f).rand (2.0f, 9.0f),
+        // 0..10 is the real pedal; 10..15 pushes it past anything the box could do (up to 24 dB more)
+        P ("drive", "Drive", 0.0f, 15.0f, 5.0f).rand (2.0f, 9.0f),
         P ("tone", "Tone", 0.0f, 10.0f, 5.0f).rand (3.0f, 8.0f),
         P ("level", "Level", -24.0f, 12.0f, 0.0f, "dB"),
         P ("blend", "Clean Blend", 0.0f, 100.0f, 0.0f, "%").rand (0.0f, 30.0f),
@@ -539,12 +540,18 @@ float PedalBlock::clipSample (float v, const PedalCircuit& c) noexcept
     return v;
 }
 
+/** The circuit's gain for a Drive setting: its own range up to 10, then up to 24 dB more by 15. */
+static float pedalGainDb (const PedalCircuit& c, float drive)
+{
+    return c.gainMinDb + (c.gainMaxDb - c.gainMinDb) * juce::jmin (drive, 10.0f) / 10.0f + juce::jmax (0.0f, drive - 10.0f) * 4.8f;
+}
+
 void PedalBlock::design (const PedalCircuit& c) noexcept
 {
     const double fs = osRate;
     const float t = get (pTone) / 10.0f;
     const float bass = get (pBass) / 10.0f, mid = get (pMid) / 10.0f, treble = get (pTreble) / 10.0f;
-    gainLin = dbToGain (c.gainMinDb + (c.gainMaxDb - c.gainMinDb) * get (pDrive) / 10.0f);
+    gainLin = dbToGain (pedalGainDb (c, get (pDrive)));
     makeup = dbToGain (c.makeupDb);
 
     double inHz = c.inHp;
@@ -627,7 +634,7 @@ float PedalBlock::shape (float x) const
     const auto c = circuit();
     // drawn for a guitar played hard (peaks about 12 dB under full scale), not a full-scale sine:
     // a low-gain preamp should look as clean as it sounds
-    const float g = dbToGain (c.gainMinDb + (c.gainMaxDb - c.gainMinDb) * get (pDrive) / 10.0f);
+    const float g = dbToGain (pedalGainDb (c, get (pDrive)));
     const float in = x * 0.25f;
     float y = c.clip == ClipKind::Muff ? clipSample (clipSample (in * std::sqrt (g), c) * std::sqrt (g), c)
                                        : clipSample (in * g, c);
@@ -666,7 +673,7 @@ void PedalBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
     const float lowGain = cal && c.lowKeepHz > 0.0f ? c.lowKeep : 0.0f;
     const float blend = get (pBlend) * 0.01f;
     const float muffStage = std::sqrt (gainLin);
-    const float klonClean = c.cleanDrop > 0.0f ? 1.0f - c.cleanDrop * get (pDrive) / 10.0f : 0.0f;
+    const float klonClean = c.cleanDrop > 0.0f ? 1.0f - c.cleanDrop * juce::jmin (10.0f, get (pDrive)) / 10.0f : 0.0f;
     float inPk = 0.0f;
     for (int ch = 0; ch < 2; ++ch)
     {

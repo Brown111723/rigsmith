@@ -281,7 +281,7 @@ static inline float fuzzShape (float x) noexcept
 
 FuzzBlock::FuzzBlock()
     : DriveBase (NodeType::Fuzz, {
-        P ("fuzz", "Fuzz", 0.0f, 10.0f, 7.0f).rand (4.0f, 10.0f),
+        P ("fuzz", "Fuzz", 0.0f, 15.0f, 7.0f).rand (4.0f, 10.0f),   // past 10: beyond the real box
         P ("tone", "Tone", 0.0f, 10.0f, 5.0f).rand (2.0f, 8.0f),
         P ("level", "Level", -24.0f, 12.0f, -6.0f, "dB"),
         P ("gate", "Gate", -90.0f, -20.0f, -70.0f, "dB").rand (-80.0f, -55.0f),
@@ -396,10 +396,11 @@ void BoostBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
 PunishBlock::PunishBlock()
     : Block (NodeType::Punish, {
         P ("amount", "Amount", 0.0f, 100.0f, 50.0f, "%").rand (25.0f, 100.0f),
-        P ("drive", "Drive", 0.0f, 100.0f, 50.0f, "%").rand (20.0f, 100.0f),
+        // past 100% it stops being a mix control and wrecks the sound (up to 200%)
+        P ("drive", "Drive", 0.0f, 200.0f, 50.0f, "%").rand (20.0f, 140.0f),
         P ("tone", "Tone", 0.0f, 100.0f, 50.0f, "%").rand (25.0f, 75.0f),
         P ("out", "Output", -24.0f, 6.0f, 0.0f, "dB").fixed(),
-        Choice ("mode", "Character", { "Crush", "Smash", "Fold", "Bits", "Fuzz" }, 0) })
+        Choice ("mode", "Character", { "Crush", "Smash", "Fold", "Bits", "Fuzz", "Annihilate", "Rectify", "Grind" }, 0) })
 {
 }
 
@@ -428,19 +429,51 @@ inline float punishShape (float x, int mode, float d, float& held, int& holdCoun
             const float y = x > 0.0f ? std::tanh (x * 1.5f) : std::tanh (x * 0.6f) * 0.7f;
             return std::abs (x) < 0.02f * (1.0f + d * 4.0f) ? 0.0f : juce::jlimit (-1.0f, 1.0f, y * (1.0f + d));
         }
+        case 5:   // annihilate: clipped, folded, clipped again - nothing survives
+        {
+            float y = std::tanh (x * (2.0f + 6.0f * d));
+            y = std::sin (y * (1.5f + 2.0f * d));
+            return juce::jlimit (-1.0f, 1.0f, y * 1.6f);
+        }
+        case 6:   // rectify: the wave flipped up on itself - an octave higher, all edge
+        {
+            const float r = std::abs (x) * 2.0f - 0.3f;
+            return std::tanh (r * (2.0f + 4.0f * d)) * 0.7f + std::tanh (x * 3.0f) * 0.4f;
+        }
+        case 7:   // grind: a lopsided diode - one side slammed, the other starved
+        {
+            const float y = x > 0.0f ? std::tanh (x * (3.0f + 6.0f * d)) : -std::sqrt (std::tanh (-x * (1.0f + 2.0f * d))) * 0.8f;
+            return std::abs (x) < 0.01f ? y * 0.2f : y;
+        }
         default:  // crush: thick tanh, harder with drive
             return std::tanh (x * (1.0f + d)) ;
     }
 }
+
+/** Drive (0..2): the first 100% as it always was, then everything past it piles on. */
+struct PunishLaw
+{
+    float d1, over, pre, wet, dryKeep, sat;
+    PunishLaw (float amt, float d)
+    {
+        d1 = juce::jmin (d, 1.0f);
+        over = juce::jmax (0.0f, d - 1.0f);
+        pre = std::pow (10.0f, (6.0f + 36.0f * d1 * d1 + 30.0f * over) / 20.0f);
+        wet = amt * (0.45f + 0.75f * d1 + 0.5f * over);
+        dryKeep = juce::jmax (0.0f, 1.0f - 0.55f * amt * amt - 0.35f * amt * over);
+        sat = 1.0f + amt * 1.5f + amt * d1 * 4.0f + amt * over * 12.0f;
+    }
+};
 }
 
 float PunishBlock::shape (float x) const
 {
     const float a = get (pAmount) * 0.01f, d = get (pDrive) * 0.01f;
-    const float pre = std::pow (10.0f, (6.0f + 36.0f * d * d) / 20.0f);
+    const PunishLaw law (a, d);
+    const int mode = getChoice (pMode);
     float held = 0; int hc = 0;
-    const float y = punishShape (x * pre * 0.25f, getChoice (pMode), d, held, hc, 1);
-    return x * (1.0f - 0.55f * a * a) + y * a * (0.45f + 0.75f * d);
+    const float y = punishShape (x * law.pre * 0.25f, mode, mode >= 5 ? d * 0.5f : law.d1, held, hc, 1);
+    return std::tanh (x * law.sat) / law.sat * law.dryKeep + y * law.wet;
 }
 
 void PunishBlock::prepareImpl (double, int) { env = 0; lp[0] = lp[1] = hp[0] = hp[1] = 0; held[0] = held[1] = 0; holdCount[0] = holdCount[1] = 0; }
@@ -451,15 +484,15 @@ void PunishBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
     // a thick body to wrecked), its tone tilted; Amount brings it up and pushes the sound itself into a clip
     const float amt = get (pAmount) * 0.01f, d = get (pDrive) * 0.01f, tone = get (pTone) * 0.01f, out = dbToGain (get (pOut));
     const int mode = getChoice (pMode);
-    const float pre = std::pow (10.0f, (6.0f + 36.0f * d * d) / 20.0f);
+    const PunishLaw law (amt, d);
+    const float pre = law.pre;
+    const float shapeD = mode >= 5 ? d * 0.5f : law.d1;   // the old characters keep their 0..1 law
     const float sr = (float) sampleRate;
     const float att = std::exp (-1.0f / (0.0008f * sr)), rel = std::exp (-1.0f / (0.09f * sr));
     const float lpA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * juce::jmin (900.0f * std::pow (15.0f, tone), sr * 0.45f) / sr);
     const float hpA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 40.0f / sr);
     const int holdLen = 1 + (int) (d * d * 24.0f * sr / 48000.0f);
-    const float wet = amt * (0.45f + 0.75f * d);
-    const float dryKeep = 1.0f - 0.55f * amt * amt;
-    const float sat = 1.0f + amt * 1.5f + amt * d * 4.0f;
+    const float wet = law.wet, dryKeep = law.dryKeep, sat = law.sat;
     auto* l = b.getWritePointer (0);
     auto* r = b.getWritePointer (1);
     const float inPk = peak2 (l, r, n);
@@ -472,12 +505,12 @@ void PunishBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
         for (int c = 0; c < 2; ++c)
         {
             const float x = *io[c];
-            float y = punishShape (x * g * pre, mode, d, held[c], holdCount[c], holdLen) * 0.6f;
+            float y = punishShape (x * g * pre, mode, shapeD, held[c], holdCount[c], holdLen) * 0.6f;
             lp[c] += lpA * (y - lp[c]);
             hp[c] += hpA * (lp[c] - hp[c]);
             y = lp[c] - hp[c];
             // the sound itself leans into a soft clip as it gets heavier
-            const float dry = std::tanh (x * sat) / sat * (1.0f + amt * 0.5f + amt * d);
+            const float dry = std::tanh (x * sat) / sat * (1.0f + amt * 0.5f + amt * law.d1 + amt * law.over * 3.0f);
             *io[c] = (dry * dryKeep + y * wet) * out * 0.56f;
         }
     }
