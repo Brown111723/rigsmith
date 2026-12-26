@@ -240,15 +240,15 @@ public:
     /** What's plugged in: 0 guitar, 1 bass. Sets what new cabinets, dice and the tuner reach for. */
     bool isBass() const { return ! keys && getIntSetting ("instrument", 0) == 1; }
 
-    //--- Keysmith: the same rig, playing notes ---------------------------------------
-    /** Keysmith: the rig plays MIDI notes through Synth and Sampler blocks (set once, before use). */
+    //--- Synsmith: the same rig, playing notes ---------------------------------------
+    /** Synsmith: the rig plays MIDI notes through Synth and Sampler blocks (set once, before use). */
     void setKeys (bool k) { keys = k; }
     bool isKeys() const noexcept { return keys; }
     static const juce::StringArray& getKeysPatchNames();
     static const juce::StringArray& getKeysPatchCategories();   // one per patch
     void loadKeysPatch (int index);
 
-    /** Keysmith's library: what each patch is, for the browser and the tag-following dice (same order as the names). */
+    /** Synsmith's library: what each patch is, for the browser and the tag-following dice (same order as the names). */
     struct KeysPresetInfo
     {
         juce::String id, name, category, description, oscA, oscB, config, intensity, author, version;

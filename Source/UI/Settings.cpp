@@ -8,7 +8,7 @@ SettingsPanel::SettingsPanel (Engine& e, bool isStandalone) : engine (e)
 {
     if (engine.isKeys())
     {
-        // Keysmith: where its sounds and wavetables live
+        // Synsmith: where its sounds and wavetables live
         setupSection (models, "Sample library folders", "Searched (with sub-folders) for .wav / .aif / .flac / .ogg / .mp3 sounds: the Sampler's browser and the dice pick from them");
         models.list.setPath (engine.getPaths ("samplePaths"));
         setupSection (irs, "Wavetable folders", "Where the Synth's Load button starts: .wav wavetables (Serum's 2048-sample frames) or single cycles");

@@ -22,13 +22,13 @@ A standalone Windows guitar rig built around **Neural Amp Modeler**, with a flex
 
 ## New in 0.28
 
-- **Keysmith's library: 302 patches** in 13 categories (Industrial & Mechanical, Cinematic & Hybrid, Metal & Heavy Rock,
+- **Synsmith's library: 302 patches** in 13 categories (Industrial & Mechanical, Cinematic & Hybrid, Metal & Heavy Rock,
   Dark & Atmospheric, Bass & Low-End, Leads, Pads, Keys, Plucks & Sequences, Guitars & Organic, Sound Effects,
   Strings, Choirs / Brass / Winds), using all four oscillator configurations. Each one has an ID, a description and
   tags (instrument, character, mood, role, intensity, sound design, oscillators), and its level is calibrated against
   the rest. They're written in `Tools/keys` (`keysgen.py` checks the sources, tags and near-duplicates, then writes
   `Source/Engine/KeysLibrary.inc`); `RigsmithTests --keys` plays every one, `--calibrate-keys` sets their levels.
-- **24 new designed sounds** in Keysmith's banks: Karplus-Strong guitars (metal chug, power chord, clean, nylon,
+- **24 new designed sounds** in Synsmith's banks: Karplus-Strong guitars (metal chug, power chord, clean, nylon,
   twelve-string, ebow), modal metals, industrial loops, risers and impacts, formant choirs.
 - **Effect presets named after their model** ("Plate: Vocal", "Shimmer: Heavenly") and panels titled "Reverb - Plate".
 - **Reverb**: shimmer pitch (octave, fifth, octave + fifth, octave down) and freeze; Valhalla-style Shimmer
@@ -42,9 +42,9 @@ A standalone Windows guitar rig built around **Neural Amp Modeler**, with a flex
   it gets heavier. Weight and aggression for scoring synths and drums.
 - **Motion**: tempo-synced 16-step patterns (pulses, trance gates, gallops, stutters, swells) that pulse the
   volume, throw the sound across the stereo and open a filter with each step.
-- **Paulstretch** on Keysmith's sample oscillators: any sample stretched 2x to 32x without changing its pitch,
+- **Paulstretch** on Synsmith's sample oscillators: any sample stretched 2x to 32x without changing its pitch,
   grainy, smooth or washed, into a texture or a pad (it's rebuilt when the sound loads again).
-- **More sounds in Keysmith's banks**: organ, spiccato and tremolo strings, contrabass pizzicato, tuba and horn
+- **More sounds in Synsmith's banks**: organ, spiccato and tremolo strings, contrabass pizzicato, tuba and horn
   staccato, trombone growl and fall, timpani, gong, brake drum, big drum, bass drum, cymbal swell; eight stretched
   textures; eight designed scoring sounds. Ten new **Scoring** patches use them (Industrial Pulse, Brass Blast,
   Frozen Strings, Gong Cloud, Reese Menace, Tension Gate, Dark Voices, Metal Ostinato, Sub Impact, Organ of Doom).
@@ -69,7 +69,7 @@ A standalone Windows guitar rig built around **Neural Amp Modeler**, with a flex
 
 ## New in 0.16
 
-- **Keysmith**: the same engine as an instrument (built into Tracksmith). MIDI in, and two new sound sources in front of the effects instead of an amp:
+- **Synsmith**: the same engine as an instrument (built into Tracksmith). MIDI in, and two new sound sources in front of the effects instead of an amp:
   - **Synth**: two wavetable oscillators (ten built-in tables, or load your own Serum-style .wav), unison up to 8 with detune and spread, a sub and noise, a filter (LP 12/24, band, high, notch) with drive, key tracking and envelope amount, an amp envelope and a second envelope that sweeps the wavetables and the filter. Poly, mono or legato with glide. Its display draws the table in perspective, the frame playing lit.
   - **Sampler**: a sound played **Classic** (pitched, looped or once), **Stretch** (time-stretched: the speed through the sound is its own knob, the pitch follows the keys) or **Granular** (grain size, density, spray, pitch spread, stereo). Six sounds of its own, or anything from your **sample library folders** (Settings).
   - Layers: put sources on the paths of a split (up to four). Modulation, scenes, presets, block presets and the dice all work as on a guitar rig; the dice roll sources and layers instead of amps. Fifteen patches to start from.
@@ -359,4 +359,4 @@ Rigsmith is released under the **GNU AGPLv3** (see `LICENSE`), because it's buil
 
 NeuralAmpModelerCore is © Steven Atkinson, MIT licence. The built-in typefaces - Inter, IBM Plex Mono and Michroma - are under the SIL Open Font License (see `Resources/fonts`). The TONE3000 sign-in code is adapted from TONE3000's MIT-licensed API examples (github.com/tone-3000/api); TONE3000 is a trademark of its owners, and tones belong to their creators under the licence shown on each tone. VST is a registered trademark of Steinberg Media Technologies GmbH.
 
-Keysmith's banks are public domain (CC0): the Adventure Kid Waveforms (AKWF) by Kristoffer Ekstrand, the Versilian Community Sample Library (VSCO 2 CE) by Versilian Studios, and sounds designed for Keysmith. See `Resources/keys`.
+Synsmith's banks are public domain (CC0): the Adventure Kid Waveforms (AKWF) by Kristoffer Ekstrand, the Versilian Community Sample Library (VSCO 2 CE) by Versilian Studios, and sounds designed for Synsmith. See `Resources/keys`.

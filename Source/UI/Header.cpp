@@ -197,7 +197,7 @@ void Header::resized()
     r.removeFromRight (gap);
     modButton.setBounds (r.removeFromRight (bh));
     r.removeFromRight (gap);
-    // Keysmith has no tuner, and it's always keys
+    // Synsmith has no tuner, and it's always keys
     tunerButton.setVisible (! engine.isKeys());
     instrument.setVisible (! engine.isKeys());
     if (! engine.isKeys()) { tunerButton.setBounds (r.removeFromRight (bh)); r.removeFromRight (gap); }

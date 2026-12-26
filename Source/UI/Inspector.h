@@ -171,7 +171,7 @@ private:
 
     GraphHost& host;
     Node* node = nullptr;
-    /** A built-in effect, amp, pedal or cab: drawn by the shared effect panel (the same in Tracksmith and Keysmith). */
+    /** A built-in effect, amp, pedal or cab: drawn by the shared effect panel (the same in Tracksmith and Synsmith). */
     std::unique_ptr<class EffectPanel> effectPanel;
     bool usesEffectPanel (Node*) const;
     bool needsRebuild = false;
@@ -248,7 +248,7 @@ private:
     juce::ToggleButton matchButton { "Match levels" };
     juce::String revealText;
 
-    // big blocks (Keysmith's Synth / Sampler): the controls in titled groups
+    // big blocks (Synsmith's Synth / Sampler): the controls in titled groups
     struct Group
     {
         std::unique_ptr<juce::Component> header;

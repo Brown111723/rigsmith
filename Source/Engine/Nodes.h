@@ -22,7 +22,7 @@ enum class NodeType
     Cab, BassDrive,
     // v0.14: a built-in tube amp; acoustic guitar and vocal tools
     Amp, AcousticBody, AcousticPre, VoiceStrip, DeEsser, PitchCorrect, Harmonizer,
-    // v0.16: Keysmith's sound sources (they play MIDI notes)
+    // v0.16: Synsmith's sound sources (they play MIDI notes)
     Synth, Sampler,
     // v0.20: meters and scopes (pass the sound through untouched)
     Analyzer,
@@ -30,14 +30,14 @@ enum class NodeType
     TubeAmp,
     // v0.25: sends and returns, anywhere in the rig
     Send, Return,
-    // v0.26: scoring sound design (Keysmith): the crushed parallel copy, and rhythmic motion
+    // v0.26: scoring sound design (Synsmith): the crushed parallel copy, and rhythmic motion
     Punish, Motion
 };
 
 juce::String nodeTypeToString (NodeType);
 /** The built-in effects, grouped as in the + menu and the library. */
 const std::vector<std::pair<juce::String, std::vector<NodeType>>>& builtInGroups();
-/** Keysmith's sound sources (Synth, Sampler): only offered when the engine plays notes. */
+/** Synsmith's sound sources (Synth, Sampler): only offered when the engine plays notes. */
 const std::vector<NodeType>& sourceTypes();
 juce::String builtInMenuName (NodeType);    // "Delay (digital / tape / ping-pong / dual)"
 juce::String builtInShortName (NodeType);   // "Delay"
@@ -345,7 +345,7 @@ public:
     virtual juce::String formatValue (int i, float v) const;
     /** Which parameters the panel shows as knobs, in order (empty: all of them, as declared). */
     virtual std::vector<int> panelOrder() const { return fxModels != nullptr ? modelPanel ({}) : std::vector<int>(); }
-    /** Big blocks (Keysmith's Synth) lay their controls out in titled groups: (title, parameters). */
+    /** Big blocks (Synsmith's Synth) lay their controls out in titled groups: (title, parameters). */
     virtual std::vector<std::pair<juce::String, std::vector<int>>> panelGroups() const { return {}; }
     /** The knobs its card shows (empty: the panel's first few). */
     virtual std::vector<int> cardParams() const { return {}; }

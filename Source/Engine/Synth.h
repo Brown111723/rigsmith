@@ -5,7 +5,7 @@
 namespace rig
 {
 /** The MIDI of the block being processed, set by the Engine around the rig (audio thread only).
-    Blocks that play notes - Keysmith's Synth and Sampler - take the events between RigIo::offset
+    Blocks that play notes - Synsmith's Synth and Sampler - take the events between RigIo::offset
     and RigIo::offset + numSamples. */
 struct RigMidi
 {
@@ -44,7 +44,7 @@ const juce::StringArray& filterTypes();   // LP 12, LP 24, BP, HP, Notch, Off
 /** Note number -> "C3" (60 = C3, as most DAWs show it). */
 juce::String noteName (int note);
 
-/** Keysmith's built-in banks: single-cycle waveforms made into wavetables (the Adventure Kid AKWF
+/** Synsmith's built-in banks: single-cycle waveforms made into wavetables (the Adventure Kid AKWF
     collection, CC0) and pitched instruments for the Sampler (the Versilian VSCO 2 Community Edition,
     CC0). A reference is "Category/Name". */
 struct BankEntry
@@ -83,7 +83,7 @@ public:
     static std::shared_ptr<const Wavetable> fromFrames (const juce::String& name, const std::vector<std::vector<float>>& frames);
     /** A .wav of 2048-sample frames (Serum's format) - or any short sound, cut into frames. */
     static std::shared_ptr<const Wavetable> fromFile (const juce::File&, juce::String& error);
-    /** Keysmith's own tables: Basic shapes, PWM, Harmonics, Formant, Organ, FM Bell, Sync, Digital... */
+    /** Synsmith's own tables: Basic shapes, PWM, Harmonics, Formant, Organ, FM Bell, Sync, Digital... */
     static const std::vector<std::shared_ptr<const Wavetable>>& factory();
     static juce::StringArray factoryNames();
 
@@ -154,7 +154,7 @@ private:
 };
 
 //==============================================================================
-/** Keysmith's sample engine: one layer of a sound - played back pitched (Classic), time-stretched
+/** Synsmith's sample engine: one layer of a sound - played back pitched (Classic), time-stretched
     (Stretch: the speed through the sound is its own knob) or as a grain cloud (Granular). Layers
     are Samplers on the paths of a split. */
 class SamplerBlock : public NoteBlock
@@ -185,7 +185,7 @@ public:
     };
     /** Load a sound file (wav, aiff, flac, ogg, mp3): it becomes the "File" source. */
     bool loadSample (const juce::File&, juce::String& error);
-    /** An instrument from Keysmith's banks ("Strings/Cellos"): the "File" source, its root set. */
+    /** An instrument from Synsmith's banks ("Strings/Cellos"): the "File" source, its root set. */
     bool loadBankSample (const juce::String& ref);
     juce::String getBankRef() const { return bankRef; }
     juce::File getFile() const { return file; }
@@ -226,7 +226,7 @@ private:
 };
 
 //==============================================================================
-/** Keysmith's engine: two oscillators, each a wavetable (with unison, harmonics, FM, waveshaping
+/** Synsmith's engine: two oscillators, each a wavetable (with unison, harmonics, FM, waveshaping
     and hard sync) or a sample (pitched, looped, time-stretched or granular, with unison), then a
     filter and two envelopes, a sub and noise. The second envelope moves the wavetables, the
     filter and the samples' pitch. */
@@ -280,7 +280,7 @@ public:
 
     /** A wavetable from a file: it becomes the "User" table, on oscillator A (or B). */
     bool loadWavetable (const juce::File&, int osc, juce::String& error);
-    /** A table from Keysmith's banks ("Instruments/Cello") on oscillator A (or B). */
+    /** A table from Synsmith's banks ("Instruments/Cello") on oscillator A (or B). */
     bool loadBankTable (const juce::String& ref, int osc);
     /** What an oscillator's "User" slot holds: a bank reference or a file path ("" = none). */
     juce::String userRef (int osc) const { return oscRef[(size_t) juce::jlimit (0, 1, osc)]; }

@@ -932,7 +932,7 @@ bool RigsmithEditor::loadFileInto (Node* target, Chain* chain, int index, const 
 
     if (SamplerBlock::isSoundFile (f) && (engine.isKeys() || dynamic_cast<SamplerBlock*> (target) != nullptr || dynamic_cast<SynthBlock*> (target) != nullptr))
     {
-        // Keysmith: a sound becomes a Sampler's (or a wavetable, dropped on a Synth)
+        // Synsmith: a sound becomes a Sampler's (or a wavetable, dropped on a Synth)
         juce::String err;
         bool ok = false;
         Node* into = target;
@@ -1324,7 +1324,7 @@ void RigsmithEditor::browseFile (Node& n, int delta)
         {
             if (! synth)
             {
-                // no library yet: step through Keysmith's own sounds
+                // no library yet: step through Synsmith's own sounds
                 auto& sb = dynamic_cast<SamplerBlock&> (n);
                 const int count = SamplerBlock::factoryNames().size();
                 sb.set (SamplerBlock::pSource, (float) ((sb.getChoice (SamplerBlock::pSource) + delta + count + 1) % (count + 1) % count));
@@ -1560,7 +1560,7 @@ void RigsmithEditor::showPresetMenu()
     m.addSectionHeader ("Starting points");
     if (engine.isKeys())
     {
-        // Keysmith's patches, by kind
+        // Synsmith's patches, by kind
         std::map<juce::String, juce::PopupMenu> byKind;
         juce::StringArray order;
         for (int i = 0; i < Engine::getKeysPatchNames().size(); ++i)

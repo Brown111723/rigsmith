@@ -1,6 +1,6 @@
 #include "Engine.h"
 
-// Keysmith's starting points: the rig with a Synth or Sampler (or layers of them on a split) at
+// Synsmith's starting points: the rig with a Synth or Sampler (or layers of them on a split) at
 // the front instead of an amp. Every patch is built from the blocks themselves, so the dice,
 // scenes, modulation and presets all work on them as they do on a guitar rig.
 namespace rig

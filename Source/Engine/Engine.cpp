@@ -731,7 +731,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, 
         }
         ~IoScope() { RigIo::inputs = nullptr; RigIo::numInputs = 0; RigIo::outputs = nullptr; RigIo::numOutputs = 0; RigIo::offset = 0; }
     } ioScope (io);
-    // the notes, for Keysmith's Synth and Sampler blocks
+    // the notes, for Synsmith's Synth and Sampler blocks
     struct MidiScope
     {
         explicit MidiScope (const juce::MidiBuffer& m) { RigMidi::events = &m; }
@@ -2479,15 +2479,22 @@ void Engine::loadFactory (int index)
 //==============================================================================
 juce::File Engine::getPresetFolder() const
 {
-    // Keysmith keeps its patches in a folder of their own, beside the rigs
-    if (keys) { auto f = getFolder ("presetFolder").getChildFile ("Keysmith"); f.createDirectory(); return f; }
+    // Synsmith keeps its patches in a folder of their own, beside the rigs (Synsmith's folder, from before
+    // the rename, is taken over)
+    if (keys)
+    {
+        auto f = getFolder ("presetFolder").getChildFile ("Synsmith");
+        if (const auto old = getFolder ("presetFolder").getChildFile ("Synsmith"); ! f.isDirectory() && old.isDirectory()) old.moveFileTo (f);
+        f.createDirectory();
+        return f;
+    }
     return getFolder ("presetFolder");
 }
 
 juce::Array<juce::File> Engine::getPresetFiles() const
 {
     auto files = getPresetFolder().findChildFiles (juce::File::findFiles, true, "*.rig");
-    if (! keys) files.removeIf ([this] (const juce::File& f) { return f.isAChildOf (getPresetFolder().getChildFile ("Keysmith")); });
+    if (! keys) files.removeIf ([this] (const juce::File& f) { return f.isAChildOf (getPresetFolder().getChildFile ("Synsmith")) || f.isAChildOf (getPresetFolder().getChildFile ("Synsmith")); });
     std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
     {
         return a.getFileName().compareNatural (b.getFileName()) < 0;

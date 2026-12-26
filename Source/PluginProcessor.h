@@ -6,7 +6,7 @@ class RigsmithProcessor : public juce::AudioProcessor,
                           private juce::AudioProcessorParameter::Listener
 {
 public:
-    /** keysmith: the same rig as an instrument (Keysmith) - MIDI in, Synth and Sampler blocks in front. */
+    /** keysmith: the same rig as an instrument (Synsmith) - MIDI in, Synth and Sampler blocks in front. */
     explicit RigsmithProcessor (bool keysmith = false);
     ~RigsmithProcessor() override;
 
@@ -18,7 +18,7 @@ public:
 
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return engine.isKeys() ? "Keysmith" : "Rigsmith"; }
+    const juce::String getName() const override { return engine.isKeys() ? "Synsmith" : "Rigsmith"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }

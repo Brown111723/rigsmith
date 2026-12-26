@@ -241,7 +241,9 @@ void RigsmithProcessor::setStateInformation (const void* data, int size)
     }
 }
 
+#ifndef RIGSMITH_NO_PLUGIN_ENTRY   // (Synsmith and Kitsmith build Rigsmith in and are plug-ins of their own)
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new RigsmithProcessor();
 }
+#endif

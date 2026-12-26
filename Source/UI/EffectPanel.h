@@ -8,7 +8,7 @@ namespace rig
 class Engine;
 class TrimMeter;
 
-/** One effect, laid out the same way everywhere (Rigsmith's inspector, a Tracksmith insert, Keysmith's rack),
+/** One effect, laid out the same way everywhere (Rigsmith's inspector, a Tracksmith insert, Synsmith's rack),
     like a module in a pedal rack: a header (its light - click for on / off - name and kind, PRESET and MODEL,
     dice, lock, fold), an IN / OUT strip down the left (meters you drag to trim, AUTO gain), the live display, and
     one deck of controls under it: the pedal's own knobs, the big Mix, then the rest (knobs, switches, toggles). */

@@ -721,7 +721,7 @@ static std::shared_ptr<const SamplerBlock::Sample> finishSample (std::shared_ptr
 
 const std::vector<std::shared_ptr<const SamplerBlock::Sample>>& SamplerBlock::factory()
 {
-    // Keysmith's own sounds, made here (so a Sampler plays before any library is set up). All at C3.
+    // Synsmith's own sounds, made here (so a Sampler plays before any library is set up). All at C3.
     static const std::vector<std::shared_ptr<const Sample>> sounds = []
     {
         constexpr double sr = 48000.0, tau = juce::MathConstants<double>::twoPi;
@@ -1145,7 +1145,7 @@ void SamplerBlock::renderVoice (Voice& v, int vi, float* l, float* r, int m) noe
 }
 
 //==============================================================================
-// Keysmith's engine: SynthBlock. Two oscillators, each a wavetable or a sample.
+// Synsmith's engine: SynthBlock. Two oscillators, each a wavetable or a sample.
 static juce::StringArray sampleSources()
 {
     auto s = SamplerBlock::factoryNames();

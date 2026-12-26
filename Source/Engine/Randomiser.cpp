@@ -281,7 +281,7 @@ void Randomiser::randomiseRig()
 
     if (engine.isKeys())
     {
-        // Keysmith: one sound source, or two to four layered on a split; then the effects
+        // Synsmith: one sound source, or two to four layered on a split; then the effects
         if (chance (0.4f))
         {
             auto s = std::make_unique<Split>();
