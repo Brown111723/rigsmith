@@ -31,7 +31,9 @@ enum class NodeType
     // v0.25: sends and returns, anywhere in the rig
     Send, Return,
     // v0.26: scoring sound design (Synsmith): the crushed parallel copy, and rhythmic motion
-    Punish, Motion
+    Punish, Motion,
+    // v0.30: Synsmith's synthesis engines (FM, additive, physical models...) in one block
+    Engine
 };
 
 juce::String nodeTypeToString (NodeType);

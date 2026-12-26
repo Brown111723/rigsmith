@@ -383,7 +383,7 @@ static ParamSpec timeParam (const char* id, const char* name, float def, float m
 }
 
 /** The filter, envelopes and voicing every note block has, appended to its own knobs. */
-static void addCommon (std::vector<ParamSpec>& s)
+void addNoteCommon (std::vector<ParamSpec>& s)
 {
     s.push_back (Choice ("ftype", "Filter", keys::filterTypes(), 1));
     s.push_back (P ("cutoff", "Cutoff", 20.0f, 20000.0f, 4000.0f, "Hz").mid (1200.0f).rand (500.0f, 9000.0f));
@@ -402,7 +402,7 @@ static void addCommon (std::vector<ParamSpec>& s)
     s.push_back (timeParam ("mrel", "Env 2 Release", 500.0f).rand (60.0f, 2500.0f));
 }
 
-static void addVoicing (std::vector<ParamSpec>& s)
+void addNoteVoicing (std::vector<ParamSpec>& s)
 {
     s.push_back (P ("voices", "Voices", 1.0f, 16.0f, 12.0f).dec (0).fixed());
     s.push_back (Choice ("vmode", "Play", { "Poly", "Mono", "Legato" }, 0));
@@ -880,9 +880,9 @@ static std::vector<ParamSpec> samplerSpecs()
     s.push_back (P ("spray", "Spray", 0.0f, 100.0f, 8.0f, "%").rand (0.0f, 50.0f));
     s.push_back (P ("pspread", "Pitch Spread", 0.0f, 12.0f, 0.0f, "st").rand (0.0f, 3.0f));
     s.push_back (P ("spread", "Stereo", 0.0f, 100.0f, 50.0f, "%").rand (20.0f, 100.0f));
-    addCommon (s);
+    addNoteCommon (s);
     s.push_back (P ("posenv", "Env 2 > Pos", -100.0f, 100.0f, 0.0f, "%").rand (-30.0f, 40.0f));
-    addVoicing (s);
+    addNoteVoicing (s);
     s[(size_t) SamplerBlock::pFType].def = 5.0f;   // a sound plays as recorded until the filter's asked for
     return s;
 }
@@ -1174,9 +1174,9 @@ static std::vector<ParamSpec> synthSpecs()
     s.push_back (P ("sub", "Sub", 0.0f, 100.0f, 0.0f, "%").rand (0.0f, 50.0f));
     s.push_back (Choice ("suboct", "Sub Octave", { "-1", "-2" }, 0));
     s.push_back (P ("noise", "Noise", 0.0f, 100.0f, 0.0f, "%").rand (0.0f, 15.0f));
-    addCommon (s);
+    addNoteCommon (s);
     s.push_back (P ("posenv", "Env 2 > Pos", -100.0f, 100.0f, 0.0f, "%").rand (-40.0f, 60.0f));
-    addVoicing (s);
+    addNoteVoicing (s);
     // each oscillator's own (after the rest: older patches keep their numbers)
     for (const char* o : { "a", "b" })
     {

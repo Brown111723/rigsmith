@@ -2,6 +2,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Randomiser.h"
 #include "Engine/Synth.h"
+#include "Engine/Engines.h"
 #include "T3K/Tone3000.h"
 #include "Engine/PluginScanner.h"
 #include "Engine/FactoryPresets.h"
@@ -638,6 +639,44 @@ int main (int argc, char** argv)
             else if (std::sqrt (sum / (200.0 * 256)) < 0.0005) silent << Engine::getKeysPatchNames()[pi] << " ";
         }
         CHECK (silent.isEmpty() && broken.isEmpty(), "every Keysmith patch sounds (silent: " + silent + ", broken: " + broken + ")");
+        // the synthesis engines: every one plays a held chord - sound, no NaN, no clipping - and switching engines
+        // keeps the filter and envelopes
+        {
+            juce::String quiet, wild;
+            for (int eng = 0; eng < EngineBlock::numEngines; ++eng)
+            {
+                EngineBlock blk;
+                blk.set (EngineBlock::pEngine, (float) eng);
+                blk.onChoiceChanged (EngineBlock::pEngine);
+                blk.set (EngineBlock::pFType, 5.0f);   // filter off: the engine as it is
+                blk.prepare (48000.0, 256);
+                double sum = 0; float pk = 0; bool finite = true;
+                for (int b = 0; b < 300; ++b)
+                {
+                    juce::AudioBuffer<float> buf (2, 256); buf.clear();
+                    juce::MidiBuffer midi;
+                    if (b == 0) for (int nn : { 48, 55, 60 }) midi.addEvent (juce::MidiMessage::noteOn (1, nn, (juce::uint8) 100), 0);
+                    if (b == 200) for (int nn : { 48, 55, 60 }) midi.addEvent (juce::MidiMessage::noteOff (1, nn), 0);
+                    RigMidi::events = &midi;
+                    blk.process (buf, 256);
+                    RigMidi::events = nullptr;
+                    for (int c = 0; c < 2; ++c) for (int i = 0; i < 256; ++i) { const float x = buf.getSample (c, i); finite = finite && std::isfinite (x); pk = juce::jmax (pk, std::abs (x)); sum += x * x; }
+                }
+                const auto name = EngineBlock::engineNames()[eng];
+                const double rms = std::sqrt (sum / (300.0 * 512.0));
+                std::printf ("    %-20s rms %.4f peak %.3f\n", name.toRawUTF8(), rms, pk);
+                if (! finite || pk > 1.5f) wild << name << " ";
+                else if (rms < 0.002) quiet << name << " ";
+            }
+            CHECK (quiet.isEmpty() && wild.isEmpty(), "all " + juce::String (EngineBlock::numEngines) + " synthesis engines play (silent: " + quiet + "; broken or clipping: " + wild + ")");
+            EngineBlock blk;
+            blk.set (EngineBlock::pCut, 700.0f);
+            blk.set (EngineBlock::pEngine, (float) EngineBlock::Modal);
+            blk.onChoiceChanged (EngineBlock::pEngine);
+            CHECK (blk.getBase (EngineBlock::pCut) == 700.0f && blk.getParamName (EngineBlock::pE1) == "Material",
+                   "switching engines keeps the filter; the knobs take the engine's names");
+        }
+
         // the library: every recipe builds as written (sources, knobs, effects, LFO routes), plays, doesn't clip
         const auto libraryProblems = checkKeysLibrary (false);
         CHECK (libraryProblems.isEmpty(), "Keysmith's library: " + juce::String (Engine::getKeysPatchNames().size()) + " patches, all as written and in level ("

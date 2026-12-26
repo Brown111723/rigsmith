@@ -16,12 +16,12 @@ static const std::pair<NodeType, const char*> typeNames[] = {
     { NodeType::Amp, "amp" }, { NodeType::AcousticBody, "acousticbody" }, { NodeType::AcousticPre, "acousticpre" },
     { NodeType::VoiceStrip, "voicestrip" }, { NodeType::DeEsser, "deesser" }, { NodeType::PitchCorrect, "pitchcorrect" },
     { NodeType::Harmonizer, "harmonizer" }, { NodeType::TubeAmp, "tubeamp" }, { NodeType::Send, "send" }, { NodeType::Return, "return" }, { NodeType::Synth, "synth" }, { NodeType::Sampler, "sampler" },
-    { NodeType::Punish, "punish" }, { NodeType::Motion, "motion" }
+    { NodeType::Punish, "punish" }, { NodeType::Motion, "motion" }, { NodeType::Engine, "engine" }
 };
 
 const std::vector<NodeType>& sourceTypes()
 {
-    static const std::vector<NodeType> t { NodeType::Synth, NodeType::Sampler };
+    static const std::vector<NodeType> t { NodeType::Synth, NodeType::Sampler, NodeType::Engine };
     return t;
 }
 
@@ -87,6 +87,7 @@ juce::String builtInMenuName (NodeType t)
         case NodeType::Return:    return "Return (from a bus)";
         case NodeType::Synth:     return "Synth (wavetables, unison, filter)";
         case NodeType::Sampler:   return "Sampler (classic / stretch / granular)";
+        case NodeType::Engine:    return "Synth Engine (FM, additive, physical, formant...)";
         default:                  return "Block";
     }
 }
@@ -142,6 +143,7 @@ juce::String builtInBlurb (NodeType t)
         case NodeType::Analyzer:  return "18 meters and scopes: phase, spectrum, spectrogram, loudness, VU... - never in dice";
         case NodeType::Synth:     return "Two wavetable oscillators with unison, sub and noise, a filter and two envelopes";
         case NodeType::Sampler:   return "A sound played pitched, time-stretched or as a grain cloud. Layer them on a split";
+        case NodeType::Engine:    return "Fifteen kinds of synthesis in one block: analogue, FM, phase distortion, additive, wavefolding, strings, struck metal, blown tubes, voices, noise, ring mod, sampled attacks, wave terrain, scanned, vector";
         default:                  return {};
     }
 }
@@ -230,7 +232,7 @@ Category categoryForBuiltIn (NodeType t)
         case NodeType::Gain: case NodeType::Tuner: case NodeType::Analyzer:      return Category::Utility;
         case NodeType::Split: case NodeType::Chain: case NodeType::Send: case NodeType::Return: return Category::Routing;
         case NodeType::Plugin:                                                   return Category::Other;
-        case NodeType::Synth: case NodeType::Sampler:                            return Category::Source;
+        case NodeType::Synth: case NodeType::Sampler: case NodeType::Engine:     return Category::Source;
     }
     return Category::Other;
 }

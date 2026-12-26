@@ -91,6 +91,11 @@ private:
     std::vector<std::vector<float>> mips;   // [mip][frame * size + i]
 };
 
+/** The knobs every note block shares (Synth.cpp): filter, amp and second envelope; then voices, play mode, glide,
+    bend, level. */
+void addNoteCommon (std::vector<ParamSpec>&);
+void addNoteVoicing (std::vector<ParamSpec>&);
+
 //==============================================================================
 /** Shared by the Synth and the Sampler: voices, MIDI, envelopes, the filter, glide. */
 class NoteBlock : public Block

@@ -61,6 +61,7 @@ juce::String kindLabel (const Node& n)
         case NodeType::TubeAmp: return "TUBE AMP";
         case NodeType::Synth:  return "SYNTH ENGINE";
         case NodeType::Sampler: return "SAMPLE ENGINE";
+        case NodeType::Engine: return "SYNTH ENGINES";
         case NodeType::BassDrive: return "BASS";
         case NodeType::Amp:    return dynamic_cast<const AmpBlock*> (&n) != nullptr && dynamic_cast<const AmpBlock&> (n).isBassModel() ? "BASS AMP" : "AMP";
         case NodeType::Split:  return "SPLIT";

@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "Engines.h"
 #include "PluginScanner.h"
 #include "FactoryPresets.h"
 #include "StylePresets.h"
@@ -1250,6 +1251,7 @@ std::unique_ptr<Node> Engine::createNode (NodeType type) const
         case NodeType::Return:    return std::make_unique<ReturnBlock>();
         case NodeType::Synth:     return std::make_unique<SynthBlock>();
         case NodeType::Sampler:   return std::make_unique<SamplerBlock>();
+        case NodeType::Engine:    return std::make_unique<EngineBlock>();
         case NodeType::Plugin: break;
     }
     return nullptr;
@@ -1319,6 +1321,7 @@ std::unique_ptr<Node> Engine::makeNode (NodeType type)
         case NodeType::Return:    return std::make_unique<ReturnBlock>();
         case NodeType::Synth:     return std::make_unique<SynthBlock>();
         case NodeType::Sampler:   return std::make_unique<SamplerBlock>();
+        case NodeType::Engine:    return std::make_unique<EngineBlock>();
         case NodeType::Plugin: break;
     }
     return nullptr;
