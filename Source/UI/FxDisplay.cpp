@@ -1,4 +1,5 @@
 #include "FxDisplay.h"
+#include "../Engine/Motion.h"
 #include "AnalyzerView.h"
 
 namespace rig
@@ -626,6 +627,53 @@ void FxDisplay::drawGate (juce::Graphics& g)
     if (gb->getLatency() > 0) badge ("LOOKAHEAD", muted);
 }
 
+void FxDisplay::drawSteps (juce::Graphics& g)
+{
+    // Motion: its sixteen steps as bars, the one playing lit; badges for the modules that are on
+    auto* m = dynamic_cast<MotionBlock*> (&block);
+    if (m == nullptr) return;
+    auto p = plot();
+    const float* st = m->patternSteps();
+    const double pos = m->playPosition();
+    const int now = juce::jlimit (0, 15, (int) pos);
+    const float depth = m->get (MotionBlock::pDepth) * 0.01f;
+    const float w = p.getWidth() / 16.0f;
+    for (int k = 0; k < 16; ++k)
+    {
+        auto cell = juce::Rectangle<float> (p.getX() + k * w, p.getY() + 16.0f, w, p.getHeight() - 16.0f).reduced (2.0f, 0.0f);
+        g.setColour (juce::Colour (0xff1c1d22));
+        g.fillRoundedRectangle (cell, 2.0f);
+        const float lv = 1.0f - depth * (1.0f - st[k]);
+        auto bar = cell.withTrimmedTop (cell.getHeight() * (1.0f - lv));
+        const bool lit = k == now;
+        g.setColour (colour.withAlpha (lit ? 1.0f : (k % 4 == 0 ? 0.62f : 0.42f)));
+        g.fillRoundedRectangle (bar, 2.0f);
+        if (lit) { g.setColour (colour.withAlpha (0.25f)); g.fillRoundedRectangle (cell.expanded (1.5f, 0.0f), 3.0f); }
+    }
+    // the playhead
+    const float x = p.getX() + (float) (pos / 16.0) * p.getWidth();
+    g.setColour (text.withAlpha (0.7f));
+    g.drawVerticalLine ((int) x, p.getY() + 16.0f, p.getBottom());
+    // what else is on
+    auto badges = p.toNearestInt().removeFromTop (14);
+    auto badge = [&] (const juce::String& t, juce::Colour c)
+    {
+        const int bw = juce::GlyphArrangement::getStringWidthInt (font (9.0f, true), t) + 10;
+        auto r = badges.removeFromLeft (bw).toFloat();
+        badges.removeFromLeft (4);
+        g.setColour (c.withAlpha (0.18f));
+        g.fillRoundedRectangle (r, 3.0f);
+        g.setColour (c);
+        g.setFont (font (9.0f, true));
+        g.drawText (t, r, juce::Justification::centred);
+    };
+    badge (m->formatValue (MotionBlock::pPattern, m->get (MotionBlock::pPattern)).toUpperCase(), colour);
+    if (m->get (MotionBlock::pFilter) > 0.5f || m->getChoice (MotionBlock::pFType) != 0) badge ("FILTER", juce::Colour (0xff3DDC97));
+    if (m->get (MotionBlock::pD1Mix) > 0.5f || m->get (MotionBlock::pD2Mix) > 0.5f) badge ("ECHOES", juce::Colour (0xff5AA9E6));
+    if (m->get (MotionBlock::pIrMix) > 0.5f) badge ("SPACE: " + MotionBlock::irNames()[m->getChoice (MotionBlock::pIr)].toUpperCase(), juce::Colour (0xffA897FF));
+    if (m->get (MotionBlock::pPump) > 0.5f) badge ("PUMP", juce::Colour (0xffF2A541));
+}
+
 void FxDisplay::paint (juce::Graphics& g)
 {
     drawGlass (g, getLocalBounds().toFloat(), 7.0f);
@@ -646,6 +694,7 @@ void FxDisplay::paint (juce::Graphics& g)
         case Visual::Spectrum: drawGrid (g, true, 18.0f); drawSpectrum (g); break;
         case Visual::Wavetable: drawWavetable (g); break;
         case Visual::Sample:   drawSample (g); break;
+        case Visual::Steps:    drawSteps (g); break;
         case Visual::None:     break;
     }
 

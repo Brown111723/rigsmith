@@ -894,6 +894,8 @@ int auditKnobs (bool verbose)
                 // what can't be heard from one block alone: a key from elsewhere, an auto-off that waits for the pedal to stop
                 const auto id = probe->getSpecs()[(size_t) k].id;
                 if ((t == NodeType::Gate && (id == "key" || id == "view" || id == "listen")) || (t == NodeType::Wah && id == "auto")) continue;
+                // Motion: the page only picks what's shown; Space's IR loads on a worker thread (its own tests hear it)
+                if (t == NodeType::Motion && (id == "page" || id.startsWith ("ir"))) continue;
                 const auto& sp = probe->getSpecs()[(size_t) k];
                 auto lo = s.values, hi = s.values;
                 if (sp.isChoice() || sp.toggle) { lo[(size_t) k] = 0; hi[(size_t) k] = sp.isChoice() ? (float) (sp.id == "key" ? 3 : sp.choices.size() - 1) : 1.0f; }
@@ -906,6 +908,9 @@ int auditKnobs (bool verbose)
                         for (auto id : { "low", "mid", "high" }) { const int g = probe->indexOf (id); if (g >= 0 && g != k) v[(size_t) g] = 6.0f; }
                     if (pedal != nullptr && k != PedalBlock::pMid) v[(size_t) PedalBlock::pMid] = juce::jmax (v[(size_t) PedalBlock::pMid], 8.0f);
                     if (t == NodeType::Reverb && id == "shift") { const int sh = probe->indexOf ("shimmer"); if (sh >= 0) v[(size_t) sh] = 60.0f; }
+                    if (t == NodeType::Motion)
+                        for (auto [mid, mv] : { std::pair<const char*, float> { "filter", 60.0f }, { "d1mix", 40.0f }, { "d2mix", 40.0f } })
+                            if (const int g = probe->indexOf (mid); g >= 0 && g != k) v[(size_t) g] = mv;
                     if (t == NodeType::Harmonizer && k != HarmonizerBlock::pVoice2) v[(size_t) HarmonizerBlock::pVoice2] = 2.0f;
                     if (t == NodeType::AcousticPre)
                     {

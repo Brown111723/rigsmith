@@ -2,6 +2,7 @@
 
 #include "Nodes.h"
 #include "Dsp.h"
+#include "Motion.h"
 
 namespace rig
 {
@@ -160,24 +161,6 @@ protected:
 private:
     float env = 0, lp[2] {}, hp[2] {}, held[2] {};
     int holdCount[2] {};
-};
-
-/** Motion: a 16-step pattern, synced to the song, that pulses the volume, moves the sound across the stereo and
-    opens a filter: rhythmic pulses, trance gates, stutters and swells. */
-class MotionBlock : public Block
-{
-public:
-    MotionBlock();
-    juce::String getName() const override { return "Motion"; }
-    juce::String getDetail() const override { return formatValue (pPattern) + "  " + formatValue (pRate); }
-    enum { pPattern, pRate, pDepth, pSmooth, pPan, pFilter, pSwing, pMix };
-    static const juce::StringArray& patternNames();
-protected:
-    void prepareImpl (double, int) override;
-    void processImpl (juce::AudioBuffer<float>&, int) noexcept override;
-private:
-    double phase = 0.0;      // in steps, when the song isn't playing
-    float level = 1.0f, panNow = 0.0f, ic1[2] {}, ic2[2] {};
 };
 
 class CrusherBlock : public Block

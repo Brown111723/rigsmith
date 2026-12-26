@@ -308,7 +308,7 @@ float pedalTrimDb (NodeType, int model, int voice);
 
 //==============================================================================
 /** How a block's display draws what its knobs are doing. */
-enum class Visual { None, Spectrum, Response, Dynamics, Shaper, Lfo, Delay, Reverb, Envelope, Tuner, Gate, Modulator, Cab, Wavetable, Sample, Analyzer };
+enum class Visual { None, Spectrum, Response, Dynamics, Shaper, Lfo, Delay, Reverb, Envelope, Tuner, Gate, Modulator, Cab, Wavetable, Sample, Analyzer, Steps };
 
 struct DelayTap { float timeSec, gain; float side; };   // side: -1 left, 0 centre, 1 right
 

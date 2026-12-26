@@ -40,6 +40,8 @@ public:
     static int preferredHeight() noexcept { return 340; }
     /** Its height now, at this width: folded, just the header, a strip of meters and the controls. */
     int heightFor (int width) const;
+    /** The deck of controls' height at this width (its lines wrap as they need). */
+    int deckHeightFor (int width) const;
     bool isFolded() const noexcept { return compact; }
     void setFolded (bool);
 

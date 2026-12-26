@@ -49,6 +49,7 @@ private:
 
     void drawGrid (juce::Graphics&, bool freqAxis, float dbRange);
     void drawSpectrum (juce::Graphics&);
+    void drawSteps (juce::Graphics&);
     void drawResponse (juce::Graphics&);
     void drawDynamics (juce::Graphics&);
     void drawShaper (juce::Graphics&);

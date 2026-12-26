@@ -456,7 +456,13 @@ void EffectPanel::setFolded (bool f)
 
 int EffectPanel::heightFor (int width) const
 {
-    if (! compact) return preferredHeight();
+    if (! compact)
+    {
+        // a narrow panel with many controls wraps them onto more lines: tall enough for its deck at this width
+        // and a display above it (the deck sits beside the 86-wide meters, inside an 18 / 14 margin)
+        const int need = 1 + 44 + 14 + 120 + 10 + deckHeightFor (width - 2 - 86 - 36) + 14 + 1;
+        return juce::jmax (preferredHeight(), need);
+    }
     // the header, the meters' strip, then the deck's rows (as many as its controls need at this width)
     const int inner = width - 2 - 36;
     int knobs = 0, sws = 0, tgs = 0, w = 0;
@@ -472,6 +478,39 @@ int EffectPanel::heightFor (int width) const
     const int tgH = tgs * 24 + 14;
     const int deckH = rows * 86 + (rows - 1) * 8 + juce::jmax (0, tgH - 86) + (pageTabs != nullptr ? 34 : 0);
     return 44 + 12 + 24 + 8 + deckH + 14;
+}
+
+int EffectPanel::deckHeightFor (int W) const
+{
+    // as layoutBody packs it: the pedal's knobs | Mix | the rest on the first line, what doesn't fit on more
+    std::vector<int> left, right;
+    int mixW = 0, tgs = 0, tgW = 0;
+    for (auto* f : faders)
+    {
+        const auto role = f->getProperties()["role"].toString();
+        if (role == "mix") mixW = Fader::itemWidth (true) + 48;
+        else if (role == "basic") left.push_back (Fader::itemWidth (false));
+        else right.push_back (Fader::itemWidth (false));
+    }
+    for (auto* c : switches)
+    {
+        const int pw = (int) c->getProperties().getWithDefault ("prefW", 0);
+        if ((bool) c->getProperties()["toggle"]) { ++tgs; tgW = juce::jmax (tgW, pw > 0 ? pw : c->getWidth()); }
+        else right.push_back (juce::jmax (pw > 0 ? pw : c->getWidth(), 60));
+    }
+    if (tgs > 0) right.push_back (tgW + 20);
+    const int gap = 12;
+    auto widthOf = [gap] (const std::vector<int>& v) { int w = 0; for (int x : v) w += x + gap; return juce::jmax (0, w - gap); };
+    std::vector<int> overflow;
+    while (! right.empty() && widthOf (left) + mixW + widthOf (right) + 2 * gap > W) { overflow.insert (overflow.begin(), right.back()); right.pop_back(); }
+    int rows = 1, used = -1;
+    for (int w : overflow)
+    {
+        if (used < 0 || used + gap + w > W - 2 * gap) { ++rows; used = w; }
+        else used += gap + w;
+    }
+    const int tgH = tgs * 24 + 14;
+    return rows * 86 + (rows - 1) * 8 + juce::jmax (0, tgH - 86) + (pageTabs != nullptr ? 34 : 0);
 }
 
 bool EffectPanel::on() const { return host.isOn ? host.isOn() : ! block.bypassed.load(); }
@@ -590,7 +629,13 @@ void EffectPanel::build()
             tabs->pick = [this, i] (int k)
             {
                 block.set (i, (float) k);
-                juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<EffectPanel> (this)] { if (safe != nullptr) safe->build(); });
+                // another page has other controls: rebuilt, and the host lays the panels out again (its height changes)
+                juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<EffectPanel> (this)]
+                {
+                    if (safe == nullptr) return;
+                    safe->build();
+                    if (safe != nullptr && safe->host.relayout) safe->host.relayout();
+                });
             };
             tabs->setTooltip ("Pages: the amp's parts, a page at a time");
             addAndMakeVisible (*tabs);
@@ -873,14 +918,20 @@ void EffectPanel::layoutBody (juce::Rectangle<int> r)
     const int rowH = 86, gap = 12;
     const int mixW = mix != nullptr ? Fader::itemWidth (true) + 48 : 0;   // with room for its dividers
     auto widthOf = [&] (const std::vector<Item>& v) { int w = 0; for (auto& it : v) w += it.w + gap; return juce::jmax (0, w - gap); };
-    // what doesn't fit on the deck's line wraps to a second line
+    // what doesn't fit on the deck's line wraps to further lines, as many as it takes
     std::vector<Item> overflow;
     while (! right.empty() && widthOf (left) + mixW + widthOf (right) + 2 * gap > r.getWidth())
     {
         overflow.insert (overflow.begin(), right.back());
         right.pop_back();
     }
-    const int rows = overflow.empty() ? 1 : 2;
+    std::vector<std::vector<Item>> lines;
+    for (auto& it : overflow)
+    {
+        if (lines.empty() || widthOf (lines.back()) + gap + it.w > r.getWidth() - 2 * gap) lines.emplace_back();
+        lines.back().push_back (it);
+    }
+    const int rows = 1 + (int) lines.size();
     const int tgH = (int) tg.size() * 24 + 14;
     const int tabsH = pageTabs != nullptr ? 34 : 0;
     const int deckH = rows * rowH + (rows - 1) * 8 + juce::jmax (0, tgH - rowH) + tabsH;
@@ -996,10 +1047,10 @@ void EffectPanel::layoutBody (juce::Rectangle<int> r)
     if (mix != nullptr) mix->setBounds (mixZone.withSizeKeepingCentre (Fader::itemWidth (true), juce::jmin (line.getHeight(), 104)));
     place (left, lz);
     place (right, line);
-    if (rows > 1)
+    for (auto& l : lines)
     {
         deckR.removeFromTop (8);
-        place (overflow, deckR.removeFromTop (rowH));
+        place (l, deckR.removeFromTop (rowH));
     }
 }
 

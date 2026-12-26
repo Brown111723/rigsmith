@@ -696,6 +696,104 @@ int main (int argc, char** argv)
         CHECK (back.isSampleOsc (1) && back.sampleFor (1) != nullptr && back.sampleFor (1)->name == "Violins", "...and saved that way");
     }
 
+    // Motion (v0.32, after VAST): an old rig's Motion sounds as it did; every IR builds; echoes and space leave
+    // tails; every order and filter type stays finite and in level
+    {
+        auto run = [] (MotionBlock& m, int blocks, int burstBlocks, float& tailRms, float& peak, bool& finite)
+        {
+            m.prepare (48000.0, 256);
+            double sum = 0; peak = 0; finite = true; int tailN = 0;
+            juce::Random rng (5);
+            for (int b = 0; b < blocks; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < 256; ++i) buf.setSample (c, i, b < burstBlocks ? (rng.nextFloat() - 0.5f) * 0.5f : 0.0f);
+                m.process (buf, 256);
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < 256; ++i)
+                {
+                    const float x = buf.getSample (c, i);
+                    finite = finite && std::isfinite (x);
+                    peak = juce::jmax (peak, std::abs (x));
+                    if (b >= burstBlocks + 4) { sum += x * x; ++tailN; }
+                }
+                if (b == burstBlocks) juce::Thread::sleep (1);
+            }
+            tailRms = tailN > 0 ? (float) std::sqrt (sum / tailN) : 0.0f;
+        };
+        {
+            MotionBlock m;
+            float tailRms, pk; bool fin;
+            run (m, 40, 10, tailRms, pk, fin);
+            CHECK (fin && tailRms < 1.0e-6f && pk < 0.5f, "Motion as it was: a gate, no tail of its own (echoes and space start off)");
+        }
+        {
+            juce::String bad;
+            for (int ir = 0; ir < MotionBlock::irNames().size(); ++ir)
+            {
+                const auto b = MotionBlock::makeImpulse (ir, 1.0f, 0.5f, false, 120.0, 48000.0);
+                double e = 0; bool fin = true;
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < b.getNumSamples(); ++i) { const float x = b.getSample (c, i); fin = fin && std::isfinite (x); e += x * x; }
+                if (! fin || e < 1.0e-4 || b.getNumSamples() < 4800) bad << MotionBlock::irNames()[ir] << " ";
+            }
+            CHECK (bad.isEmpty(), "Motion's " + juce::String (MotionBlock::irNames().size()) + " impulse responses all build (bad: " + bad + ")");
+        }
+        {
+            MotionBlock m;
+            m.set (MotionBlock::pDepth, 0.0f);
+            m.set (MotionBlock::pD1Mix, 50.0f); m.set (MotionBlock::pD1Time, 2.0f);   // 1/16 at 120: 125 ms
+            float tailRms, pk; bool fin;
+            run (m, 60, 4, tailRms, pk, fin);
+            CHECK (fin && tailRms > 1.0e-3f && pk < 1.5f, "Motion's echoes ring on after the sound stops (tail rms " + juce::String (tailRms, 4) + ")");
+        }
+        {
+            MotionBlock m;
+            m.set (MotionBlock::pDepth, 0.0f);
+            m.set (MotionBlock::pIr, 2.0f);
+            m.set (MotionBlock::pIrMix, 60.0f);
+            m.prepare (48000.0, 256);
+            // the worker builds the IR: give it a moment (it is swapped in without a click)
+            juce::AudioBuffer<float> warm (2, 256);
+            for (int k = 0; k < 100; ++k) { warm.clear(); m.process (warm, 256); juce::Thread::sleep (10); }
+            float tailRms = 0, pk = 0; bool fin = true;
+            double sum = 0; int nTail = 0;
+            juce::Random rng (9);
+            for (int b = 0; b < 120; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < 256; ++i) buf.setSample (c, i, b < 8 ? (rng.nextFloat() - 0.5f) * 0.5f : 0.0f);
+                m.process (buf, 256);
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < 256; ++i)
+                {
+                    const float x = buf.getSample (c, i);
+                    fin = fin && std::isfinite (x); pk = juce::jmax (pk, std::abs (x));
+                    if (b >= 20) { sum += x * x; ++nTail; }
+                }
+            }
+            tailRms = (float) std::sqrt (sum / juce::jmax (1, nTail));
+            CHECK (fin && tailRms > 1.0e-4f && pk < 2.0f, "Motion's space (a convolution hall) leaves a tail (rms " + juce::String (tailRms, 5) + ", peak " + juce::String (pk, 2) + ")");
+        }
+        {
+            juce::String bad;
+            for (int order = 0; order < MotionBlock::orderNames().size(); ++order)
+                for (int ft = 0; ft < 4; ++ft)
+                {
+                    MotionBlock m;
+                    m.set (MotionBlock::pOrder, (float) order); m.set (MotionBlock::pFType, (float) ft);
+                    m.set (MotionBlock::pFilter, 70.0f); m.set (MotionBlock::pFRes, 90.0f);
+                    m.set (MotionBlock::pD1Mix, 40.0f); m.set (MotionBlock::pD2Mix, 40.0f); m.set (MotionBlock::pD2Fb, 90.0f);
+                    m.set (MotionBlock::pPump, 60.0f); m.set (MotionBlock::pGlue, 80.0f); m.set (MotionBlock::pWidth, 180.0f);
+                    m.set (MotionBlock::pLow, 6.0f); m.set (MotionBlock::pHigh, -6.0f); m.set (MotionBlock::pPattern, (float) ((order * 3 + ft) % MotionBlock::patternNames().size()));
+                    float tailRms, pk; bool fin;
+                    run (m, 80, 40, tailRms, pk, fin);
+                    if (! fin || pk > 4.0f) bad << order << "/" << ft << " ";
+                }
+            CHECK (bad.isEmpty(), "Motion: every order and filter type, pushed hard, stays finite and in level (bad: " + bad + ")");
+        }
+        MotionBlock a; a.set (MotionBlock::pIr, 9.0f); a.set (MotionBlock::pD2Time, 7.0f); a.set (MotionBlock::pPattern, 3.0f);
+        MotionBlock b; b.fromState (a.toState());
+        CHECK (b.getChoice (MotionBlock::pIr) == 9 && b.getChoice (MotionBlock::pD2Time) == 7 && b.getChoice (MotionBlock::pPattern) == 3, "Motion's settings are saved");
+    }
+
     // a removed block is gone from the sound too: with every block removed, the rig passes the signal straight through
     {
         Engine e; e.prepare (48000.0, 256);
