@@ -120,8 +120,76 @@ void loadSource (SynthBlock& s, const juce::String& src, int osc, juce::StringAr
     if (! ok && problems != nullptr) problems->add (where + ": couldn't load " + src);
 }
 
+void addFxUnits (Chain& c, Engine& e, const juce::String& list, juce::StringArray* problems, const juce::String& where)
+{
+    for (auto& unit : juce::StringArray::fromTokens (list, "|", ""))
+    {
+        const auto kind = unit.upToFirstOccurrenceOf (":", false, false).trim();
+        const auto type = nodeTypeFromString (kind);
+        if (nodeTypeToString (type) != kind) { if (problems != nullptr) problems->add (where + ": no effect '" + kind + "'"); continue; }
+        auto& b = fx (c, e, type);
+        auto kv = pairs (unit.fromFirstOccurrenceOf (":", false, false), ",");
+        // a model first: its stock settings, then the recipe's on top
+        for (auto& [id, v] : kv) if (id == "model") applyValue (b, id, v, problems, where + " > " + kind);
+        for (auto& [id, v] : kv) if (id != "model") applyValue (b, id, v, problems, where + " > " + kind);
+    }
+}
+
+/** A patch of layers (oscA "layers"): params holds the layers, split by '#', each "src=<Classic | Sampler | an
+    engine's name>;lvl=<path %>;<knobs>" and, after '~', that layer's own effects (as the fx field). A Classic
+    layer loads bank sources with osca= / oscb= ("table:Synth/Distorted", "sample:Designed/Anvil"). The fx field
+    is the master chain, after the layers. */
+std::unique_ptr<Chain> buildLayered (Engine& e, const KeysRecipe& r, juce::StringArray* problems)
+{
+    auto c = std::make_unique<Chain>();
+    const juce::String where (r.name);
+    const auto specs = juce::StringArray::fromTokens (r.params, "#", "");
+    auto split = std::make_unique<Split>();
+    split->setMode (SplitMode::Parallel);
+    for (int li = 0; li < specs.size(); ++li)
+    {
+        const auto at = where + " > layer " + juce::String (li + 1);
+        auto params = pairs (specs[li].upToFirstOccurrenceOf ("~", false, false), ";");
+        juce::String src = "Virtual Analog";
+        float lvl = 80.0f;
+        for (auto& [id, v] : params) { if (id == "src") src = v; else if (id == "lvl") lvl = v.getFloatValue(); }
+        auto branch = std::make_unique<Split::Branch>();
+        branch->chain = std::make_unique<Chain>();
+        branch->level = juce::jlimit (0.0f, 1.0f, lvl * 0.01f);
+        auto& chain = *branch->chain;
+        if (src == "Classic")
+        {
+            auto& sy = add<SynthBlock> (chain, e, NodeType::Synth);
+            for (auto& [id, v] : params) if (id == "atype" || id == "btype") applyValue (sy, id, v, problems, at);
+            for (auto& [id, v] : params) if (id == "osca") loadSource (sy, v, 0, problems, at); else if (id == "oscb") loadSource (sy, v, 1, problems, at);
+            for (auto& [id, v] : params)
+                if (id != "src" && id != "lvl" && id != "atype" && id != "btype" && id != "osca" && id != "oscb") applyValue (sy, id, v, problems, at);
+        }
+        else
+        {
+            const bool sampler = src == "Sampler";
+            auto& b = add<Block> (chain, e, sampler ? NodeType::Sampler : NodeType::Engine);
+            if (! sampler)
+            {
+                const int ei = b.indexOf ("engine");
+                const int k = findChoice (b.getChoiceNames (ei), src);
+                if (k < 0 && problems != nullptr) problems->add (at + ": no engine '" + src + "'");
+                b.set (ei, (float) juce::jmax (0, k));
+                b.onChoiceChanged (ei);
+            }
+            for (auto& [id, v] : params) if (id != "src" && id != "lvl") applyValue (b, id, v, problems, at);
+        }
+        addFxUnits (chain, e, specs[li].fromFirstOccurrenceOf ("~", false, false), problems, at);
+        split->branches.push_back (std::move (branch));
+    }
+    c->nodes.push_back (std::move (split));
+    addFxUnits (*c, e, r.fx, problems, where);
+    return c;
+}
+
 std::unique_ptr<Chain> buildRecipe (Engine& e, const KeysRecipe& r, juce::StringArray* problems)
 {
+    if (juce::String (r.oscA) == "layers") return buildLayered (e, r, problems);
     auto c = std::make_unique<Chain>();
     auto& s = add<SynthBlock> (*c, e, NodeType::Synth);
     const juce::String where (r.name);
@@ -131,17 +199,7 @@ std::unique_ptr<Chain> buildRecipe (Engine& e, const KeysRecipe& r, juce::String
     loadSource (s, r.oscA, 0, problems, where);
     loadSource (s, r.oscB, 1, problems, where);
     for (auto& [id, v] : params) if (id != "atype" && id != "btype") applyValue (s, id, v, problems, where);
-    for (auto& unit : juce::StringArray::fromTokens (r.fx, "|", ""))
-    {
-        const auto kind = unit.upToFirstOccurrenceOf (":", false, false).trim();
-        const auto type = nodeTypeFromString (kind);
-        if (nodeTypeToString (type) != kind) { if (problems != nullptr) problems->add (where + ": no effect '" + kind + "'"); continue; }
-        auto& b = fx (*c, e, type);
-        auto kv = pairs (unit.fromFirstOccurrenceOf (":", false, false), ",");
-        // a model first: its stock settings, then the recipe's on top
-        for (auto& [id, v] : kv) if (id == "model") applyValue (b, id, v, problems, where + " > " + kind);
-        for (auto& [id, v] : kv) if (id != "model") applyValue (b, id, v, problems, where + " > " + kind);
-    }
+    addFxUnits (*c, e, r.fx, problems, where);
     return c;
 }
 
@@ -552,7 +610,7 @@ const std::vector<std::pair<juce::String, juce::StringArray>>& Engine::getKeysTa
             for (auto& t : p.role) g[3].second.addIfNotAlreadyThere (t);
             for (auto& t : p.design) g[5].second.addIfNotAlreadyThere (t);
         }
-        g[6].second = { "Dual Wavetable", "Wave + Sample", "Sample + Wave", "Dual Sample", "Single Wavetable", "Single Sample" };
+        g[6].second = { "Dual Wavetable", "Wave + Sample", "Sample + Wave", "Dual Sample", "Single Wavetable", "Single Sample", "Multi-Engine" };
         for (int i : { 0, 1, 2, 3, 5 }) g[(size_t) i].second.sortNatural();
         return g;
     }();
@@ -594,6 +652,14 @@ std::unique_ptr<Chain> Engine::buildKeysPatch (int index, juce::StringArray* pro
                 else if (target == nullptr && dynamic_cast<SynthBlock*> (b) != nullptr) { target = b; param = b->indexOf ("level"); }
             }
         if (target != nullptr && param >= 0) target->set (param, target->getBase (param) + trim);
+        else
+            // layers: each layer's source, by the same amount
+            for (auto& n : c->nodes)
+                if (auto* sp = dynamic_cast<Split*> (n.get()))
+                    for (auto& br : sp->branches)
+                        for (auto& x : br->chain->nodes)
+                            if (auto* nb = dynamic_cast<NoteBlock*> (x.get()))
+                                if (const int li = nb->indexOf ("level"); li >= 0) nb->set (li, nb->getBase (li) + trim);
     }
     return c;
 }
@@ -605,13 +671,20 @@ void Engine::applyKeysPatchMods (int index, Chain& built, juce::StringArray* pro
     const juce::String where (keysRecipes[r].name);
     // the synth, and the effects in order (fx1, fx2...)
     Block* synth = nullptr;
-    std::vector<Block*> effects;
+    std::vector<Block*> effects, layerSources;   // layers: "L2.e1" is layer 2's knob 1
     for (auto& n : built.nodes)
+    {
+        if (auto* sp = dynamic_cast<Split*> (n.get()))
+            for (auto& br : sp->branches)
+                for (auto& x : br->chain->nodes)
+                    if (auto* nb = dynamic_cast<NoteBlock*> (x.get())) { layerSources.push_back (nb); break; }
         if (auto* b = dynamic_cast<Block*> (n.get()))
         {
             if (dynamic_cast<SynthBlock*> (b) != nullptr) { if (synth == nullptr) synth = b; }
             else effects.push_back (b);
         }
+    }
+    if (synth == nullptr && ! layerSources.empty()) synth = layerSources.front();
     for (auto& unit : juce::StringArray::fromTokens (keysRecipes[r].mods, "|", ""))
     {
         // "1:Sine:0.2>cutoff=0.3,fx2.mix=0.2"
@@ -630,7 +703,13 @@ void Engine::applyKeysPatchMods (int index, Chain& built, juce::StringArray* pro
         {
             Block* b = synth;
             auto pid = target;
-            if (target.startsWith ("fx") && target.contains ("."))
+            if (target.startsWith ("L") && target.contains ("."))
+            {
+                const int k = target.substring (1).getIntValue() - 1;
+                b = juce::isPositiveAndBelow (k, (int) layerSources.size()) ? layerSources[(size_t) k] : nullptr;
+                pid = target.fromFirstOccurrenceOf (".", false, false);
+            }
+            else if (target.startsWith ("fx") && target.contains ("."))
             {
                 const int k = target.substring (2).getIntValue() - 1;
                 b = juce::isPositiveAndBelow (k, (int) effects.size()) ? effects[(size_t) k] : nullptr;

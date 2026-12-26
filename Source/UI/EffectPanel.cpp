@@ -1113,6 +1113,11 @@ void EffectPanel::paint (juce::Graphics& g)
 
 void EffectPanel::mouseDown (const juce::MouseEvent& e)
 {
+    if (e.mods.isPopupMenu())
+    {
+        if (host.panelMenu) host.panelMenu();
+        return;
+    }
     if (autoR.contains (e.getPosition()))
     {
         // AUTO: the effect comes out as loud as it went in (it learns while you play)

@@ -30,6 +30,7 @@ public:
         std::function<void()> onRemove;              // shows a close button when set
         juce::String dragDescription;                // set: drag the title bar to reorder (a DragAndDropContainer above)
         std::function<void()> relayout;              // its height changed (folded / unfolded): lay the panels out again
+        std::function<void()> panelMenu;             // right-click the panel (outside its controls): replace, move, bypass...
     };
 
     EffectPanel (Block&, Host, std::unique_ptr<FxDisplay> display = nullptr);

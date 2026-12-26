@@ -65,7 +65,7 @@ VOCAB = {   # the brief's vocabulary (section 5), with a few sound-design words 
     "x": ("Intensity", ["Subtle", "Soft", "Moderate", "Strong", "Heavy", "Extreme"]),
     "d": ("Sound Design", ["Analog", "Wavetable", "Sample-based", "Hybrid", "Unison", "Distortion", "Bitcrushing", "Filtering", "Resonance",
                            "Feedback", "Modulated", "Sequenced", "Evolving", "Layered", "Granular", "Stretched", "FM", "Glide", "Gated",
-                           "Shimmer", "Formant"]),
+                           "Shimmer", "Formant", "Physical Model", "Multi-Engine"]),
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -212,6 +212,73 @@ def P(name, desc, a=None, b=None, f=None, amp=None, env2=None, fxs=(), mods=(), 
     PRESETS.append(dict(name=name, desc=desc, code=code, a=a, b=b, f=f, amp=amp, env2=env2, fx=list(fxs), mods=list(mods), tags=tags, kw=kw))
 
 
+ENGINES = ["Virtual Analog", "FM", "Phase Distortion", "Additive", "Wavefolder", "String", "Modal", "Tube", "Formant",
+           "Noise / Resonator", "Ring / AM", "Linear Arithmetic", "Wave Terrain", "Scanned", "Vector"]
+# the knobs that are lists, as the 0-100 value that picks an entry
+MATERIAL = {m: i * 12.5 + 3 for i, m in enumerate(["Bar", "Marimba", "Glass", "Bell", "Plate", "Gong", "Skin", "Tine"])}
+VOWEL = {"A": 0, "E": 25, "I": 50, "O": 75, "U": 100}
+LA_ATTACK = {a: i * 6.25 + 2 for i, a in enumerate(["Anvil", "Impact", "Kalimba", "Glitch", "Metal Scrape", "Steam Hiss", "Metal Chug",
+             "Clean Guitar", "Brake Drum", "Metal Pluck", "Marimba", "Upright Piano", "Violins Pizzicato", "Trumpet Staccato", "Timpani", "Sub Drop"])}
+
+
+def ALG(n):
+    """FM's algorithm 1-8 as the knob's value."""
+    assert 1 <= n <= 8
+    return (n - 1) * 12.5 + 2
+
+
+def Lay(src, lvl=80, f=None, amp=None, env2=None, fxs=(), a=None, b=None, **kw):
+    """One layer of a multi-engine patch: src is "Classic" (a / b oscillators as in P), "Sampler" or an engine
+    (e1..e8 its knobs). f / amp / env2 as in P; fxs its own effects; lvl its path level (%)."""
+    assert src in ENGINES or src in ("Classic", "Sampler"), src
+    return dict(src=src, lvl=lvl, f=f, amp=amp, env2=env2, fx=list(fxs), a=a, b=b, kw=kw)
+
+
+def LP(name, desc, layers, fxs=(), mods=(), tags=None):
+    """A multi-engine preset: two to four layers (Lay), each with its own effects, then the master effects.
+    mods target a layer's knob as L<n>_<id> (L2_e1) or an effect as fxN_param."""
+    code = _cur["code"]
+    assert code, "category() first"
+    assert tags, name
+    assert 2 <= len(layers) <= 4, name
+    PRESETS.append(dict(name=name, desc=desc, code=code, layers=list(layers), a=None, b=None, f=None, amp=None, env2=None,
+                        fx=list(fxs), mods=list(mods), tags=tags, kw={}))
+
+
+def layer_params(l):
+    s = {"src": l["src"], "lvl": l["lvl"]}
+    if l["src"] == "Classic":
+        p = dict(a=l["a"], b=l["b"], f=l["f"], amp=l["amp"], env2=l["env2"], kw={})
+        s.update(synth_params(p))
+        if l["a"] is not None and "/" in l["a"].src: s["osca"] = source_string(l["a"])
+        if l["b"] is not None and "/" in l["b"].src: s["oscb"] = source_string(l["b"])
+    else:
+        if l["f"]:
+            f = list(l["f"]) + [None] * 6
+            assert f[0] in FILTERS, f[0]
+            s["ftype"] = f[0]
+            for k, v in zip(("cutoff", "res", "fenv", "fdrive", "keytrack"), f[1:6]):
+                if v is not None: s[k] = v
+        else:
+            s["ftype"] = "Off"
+        for key, ids in (("amp", ("attack", "decay", "sustain", "release")), ("env2", ("matk", "mdec", "msus", "mrel"))):
+            if l[key]:
+                for k, v in zip(ids, l[key]): s[k] = v
+    for k, v in l["kw"].items():
+        s[k] = v
+    return s
+
+
+def layers_string(p):
+    out = []
+    for l in p["layers"]:
+        part = ";".join(f"{k}={fmt(v)}" for k, v in layer_params(l).items())
+        if l["fx"]:
+            part += "~" + fx_string(l["fx"])
+        out.append(part)
+    return "#".join(out)
+
+
 def T(i, c, m, r, x, d):
     return {"i": i, "c": c, "m": m, "r": r, "x": x, "d": d}
 
@@ -255,6 +322,8 @@ def describe_osc(o):
 
 
 def config(p):
+    if p.get("layers"):
+        return "Multi-Engine"
     a, b = p["a"], p["b"]
     if a and b:
         return {(False, False): "Dual Wavetable", (False, True): "Wave + Sample", (True, False): "Sample + Wave", (True, True): "Dual Sample"}[(a.is_sample(), b.is_sample())]
@@ -320,8 +389,8 @@ def mods_string(mods):
     for n, shape, rate, targets in mods:
         assert 1 <= n <= 3
         assert targets, "an LFO with nowhere to go"
-        def target(k):   # fx2_mix -> fx2.mix; a_sync -> async (a Python keyword)
-            return k.replace("_", ".", 1) if re.match(r"fx\d+_", k) else k.replace("_", "")
+        def target(k):   # fx2_mix -> fx2.mix; L2_e1 -> L2.e1; a_sync -> async (a Python keyword)
+            return k.replace("_", ".", 1) if re.match(r"(fx|L)\d+_", k) else k.replace("_", "")
         parts.append(f"{n}:{shape}:{fmt(rate)}>" + ",".join(f"{target(k)}={fmt(v)}" for k, v in targets.items()))
     return "|".join(parts)
 
@@ -340,6 +409,8 @@ def legacy(name, code, desc, oscA, oscB, conf, tags):
 
 def vector(p):
     """For the near-duplicate check: what a listener would hear first."""
+    if p.get("layers"):
+        return (tuple(l["src"] for l in p["layers"]), tuple(k for k, _ in p["fx"])), [float(layer_params(l).get("cutoff", 0)) for l in p["layers"]]
     s = synth_params(p)
     keyset = (source_string(p["a"]), source_string(p["b"]), s.get("ftype"), tuple(k for k, _ in p["fx"]))
     nums = [float(s.get(k, 0)) for k in ("cutoff", "res", "attack", "decay", "sustain", "release", "apos", "bpos", "auni", "sub")]
@@ -400,6 +471,9 @@ def write(path):
         pid = f"{code}-{counters[code]:03d}"
         if is_legacy:
             oa, ob, conf = e["oscA"], e["oscB"], e["config"]
+        elif e.get("layers"):
+            names = [l["src"] for l in e["layers"]]
+            oa, ob, conf = "Layers: " + " + ".join(names[:2]), " + ".join(names[2:]), config(e)
         else:
             oa, ob, conf = describe_osc(e["a"]), describe_osc(e["b"]), config(e)
         lines.append("    { " + ", ".join(cstr(v) for v in (pid, e["name"], CAT[code], e["desc"], oa, ob, conf, tags_string(e["tags"]))) + " },")
@@ -407,6 +481,9 @@ def write(path):
     lines.append("")
     lines.append("static const KeysRecipe keysRecipes[] = {")
     for p in PRESETS:
+        if p.get("layers"):
+            lines.append("    { " + ", ".join(cstr(v) for v in (p["name"], "layers", "", layers_string(p), fx_string(p["fx"]), mods_string(p["mods"]))) + " },")
+            continue
         s = synth_params(p)
         params = ";".join(f"{k}={fmt(v)}" for k, v in s.items())
         lines.append("    { " + ", ".join(cstr(v) for v in (p["name"], source_string(p["a"]), source_string(p["b"]), params, fx_string(p["fx"]), mods_string(p["mods"]))) + " },")

@@ -1477,7 +1477,7 @@ void RigsmithEditor::showNodeMenu (Node& node, juce::Component* anchor)
             case 4: engine.wrapInSplit (id, 2); break;
             case 5: engine.wrapInSplit (id, 3); break;
             case 12: engine.wrapInSplit (id, 2, true); break;
-            case 6: if (chain != nullptr) engine.move (id, *chain, index - 1); break;
+            case 6: if (chain != nullptr) engine.move (id, *chain, juce::jmax (0, index - 1)); break;
             case 7: if (chain != nullptr) engine.move (id, *chain, index + 2); break;
             case 8: { MidiMapping mm; mm.target = MidiMapping::Target::Bypass; mm.nodeId = id; engine.startLearn (mm); break; }
             case 9: engine.remove (id); break;

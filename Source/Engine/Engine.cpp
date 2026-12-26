@@ -1482,7 +1482,8 @@ bool Engine::move (const juce::String& id, Chain& target, int index)
         const juce::ScopedLock sl (lock);
         auto n = std::move (loc.chain->nodes[(size_t) loc.index]);
         loc.chain->nodes.erase (loc.chain->nodes.begin() + loc.index);
-        if (loc.chain == &target && index > loc.index) --index;
+        if (index < 0) index = (int) target.nodes.size();   // the end, as insert takes it
+        else if (loc.chain == &target && index > loc.index) --index;
         index = juce::jlimit (0, (int) target.nodes.size(), index);
         target.nodes.insert (target.nodes.begin() + index, std::move (n));
     }
