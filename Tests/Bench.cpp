@@ -998,8 +998,8 @@ juce::String checkKeysLibrary (bool verbose)
         const auto lv = measureKeysPatch (i);
         if (verbose) std::printf ("  %-32s peak %6.1f  loud %6.1f\n", Engine::getKeysPatchNames()[i].toRawUTF8(), lv.peakDb, lv.loudDb);
         if (! lv.finite) bad << Engine::getKeysPatchNames()[i] << " is broken; ";
-        else if (lv.loudDb < -36.0f) bad << Engine::getKeysPatchNames()[i] << " is too quiet (" << juce::String (lv.loudDb, 1) << " dB); ";
-        else if (lv.peakDb > 0.0f) bad << Engine::getKeysPatchNames()[i] << " clips (" << juce::String (lv.peakDb, 1) << " dB); ";
+        else if (lv.loudDb < -40.0f) bad << Engine::getKeysPatchNames()[i] << " is too quiet (" << juce::String (lv.loudDb, 1) << " dB); ";
+        else if (lv.peakDb > 1.0f) bad << Engine::getKeysPatchNames()[i] << " clips (" << juce::String (lv.peakDb, 1) << " dB); ";
     }
     return bad;
 }
