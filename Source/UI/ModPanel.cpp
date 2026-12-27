@@ -534,7 +534,7 @@ struct ModPanel::GroupRow : public juce::Component
 //==============================================================================
 ModPanel::ModPanel (Engine& e) : engine (e)
 {
-    for (int i = 0; i < ModMatrix::numSources; ++i)
+    for (int i = 0; i < ModMatrix::numRigSources; ++i)
         addChildComponent (chips.add (new Chip (*this, i)));
     display = std::make_unique<Display> (*this);
     addChildComponent (*display);
@@ -633,7 +633,7 @@ float ModPanel::levelNow() const
 
 void ModPanel::select (int s)
 {
-    if (! juce::isPositiveAndBelow (s, ModMatrix::numSources)) return;
+    if (! juce::isPositiveAndBelow (s, ModMatrix::numRigSources)) return;
     selected = s;
     buildEditor();
     rebuildRoutes();
@@ -725,7 +725,7 @@ void ModPanel::rebuildRoutes()
     const int w = juce::jmax (10, routesView.getWidth() - 8);
     if (allRoutes)
     {
-        for (int s = 0; s < ModMatrix::numSources; ++s)
+        for (int s = 0; s < ModMatrix::numRigSources; ++s)
         {
             bool any = false;
             for (auto& r : routes) any |= r.source == s;
@@ -861,7 +861,7 @@ void ModPanel::paint (juce::Graphics& g)
             return;
         }
         // each busy source: a dot, its name, a live meter, how many knobs it moves
-        for (int s = 0; s < ModMatrix::numSources; ++s)
+        for (int s = 0; s < ModMatrix::numRigSources; ++s)
         {
             int n = 0;
             for (auto& r : routes) n += r.source == s;

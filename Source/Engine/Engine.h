@@ -247,6 +247,9 @@ public:
     static const juce::StringArray& getKeysPatchNames();
     static const juce::StringArray& getKeysPatchCategories();   // one per patch
     void loadKeysPatch (int index);
+    /** A rig built elsewhere (Synsmith's own library), swapped in as a preset is: no modulation, no scenes, not
+        dirty. `after` runs once it is in place (routes, the Play page) and before anyone hears about it. */
+    void installRig (std::unique_ptr<Chain>, const juce::String& name, const std::function<void()>& after = {});
 
     /** Synsmith's library: what each patch is, for the browser and the tag-following dice (same order as the names). */
     struct KeysPresetInfo

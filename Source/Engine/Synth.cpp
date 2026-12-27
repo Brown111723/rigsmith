@@ -25,7 +25,9 @@ float Env::next() noexcept
     {
         case Attack:
             level += attackStep;
-            if (level >= 1.0f) { level = 1.0f; stage = Decay; }
+            if (level >= 1.0f) { level = 1.0f; stage = Decay; break; }
+            if (curve > 0.0f) return level + curve * (level * level * level - level);
+            if (curve < 0.0f) return level - curve * (level * (2.0f - level) - level);
             break;
         case Decay:
             level = sus + (level - sus) * decayCoef;
@@ -357,7 +359,7 @@ juce::StringArray bankCategories (bool samples)
     return c;
 }
 
-static std::shared_ptr<const Wavetable> bankTable (const BankEntry& e)
+std::shared_ptr<const Wavetable> bankTable (const BankEntry& e)
 {
     static std::mutex m;
     static std::map<juce::String, std::shared_ptr<const Wavetable>> cache;
@@ -588,17 +590,23 @@ void NoteBlock::processImpl (juce::AudioBuffer<float>& buffer, int n) noexcept
     if (pos < n) render (mixL.data() + pos, mixR.data() + pos, n - pos);
 
     // the notes sound on top of whatever comes in (a layer before it, or nothing)
-    const float g = dbToGain (get (pLevel));
-    buffer.addFrom (0, 0, mixL.data(), n, g);
-    if (buffer.getNumChannels() > 1) buffer.addFrom (1, 0, mixR.data(), n, g);
+    output (buffer, n);
 
     std::array<juce::uint32, 4> bits {};
     for (auto& v : voices) if (v.active() && v.note >= 0) bits[(size_t) (v.note >> 5)] |= 1u << (v.note & 31);
     for (size_t i = 0; i < 4; ++i) sounding[i].store (bits[i], std::memory_order_relaxed);
 }
 
+void NoteBlock::output (juce::AudioBuffer<float>& buffer, int n) noexcept
+{
+    const float g = dbToGain (get (pLevel));
+    buffer.addFrom (0, 0, mixL.data(), n, g);
+    if (buffer.getNumChannels() > 1) buffer.addFrom (1, 0, mixR.data(), n, g);
+}
+
 void NoteBlock::render (float* l, float* r, int n) noexcept
 {
+    const int from = (int) (l - mixL.data());
     const double sr = sampleRate;
     const int type = getChoice (pFilter);
     const float cut = get (pCutoff), res = get (pRes) * 0.01f, drive = get (pDrive) * 0.01f;
@@ -627,6 +635,7 @@ void NoteBlock::render (float* l, float* r, int n) noexcept
             else v.pitch = v.target;
             std::fill (vl.begin(), vl.begin() + m, 0.0f);
             std::fill (vr.begin(), vr.begin() + m, 0.0f);
+            sliceAt = from + s0;
             renderVoice (v, vi, vl.data(), vr.data(), m);
             // the filter follows the key and the second envelope
             const float oct = key * (float) (v.pitch - 60.0) / 12.0f + fenv * v.mod.level * 6.0f;

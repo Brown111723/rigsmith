@@ -16,7 +16,7 @@ static const std::pair<NodeType, const char*> typeNames[] = {
     { NodeType::Amp, "amp" }, { NodeType::AcousticBody, "acousticbody" }, { NodeType::AcousticPre, "acousticpre" },
     { NodeType::VoiceStrip, "voicestrip" }, { NodeType::DeEsser, "deesser" }, { NodeType::PitchCorrect, "pitchcorrect" },
     { NodeType::Harmonizer, "harmonizer" }, { NodeType::TubeAmp, "tubeamp" }, { NodeType::Send, "send" }, { NodeType::Return, "return" }, { NodeType::Synth, "synth" }, { NodeType::Sampler, "sampler" },
-    { NodeType::Punish, "punish" }, { NodeType::Motion, "motion" }, { NodeType::Engine, "engine" }
+    { NodeType::Punish, "punish" }, { NodeType::Motion, "motion" }, { NodeType::Engine, "engine" }, { NodeType::Layer, "layer" }
 };
 
 const std::vector<NodeType>& sourceTypes()
@@ -88,6 +88,7 @@ juce::String builtInMenuName (NodeType t)
         case NodeType::Synth:     return "Synth (wavetables, unison, filter)";
         case NodeType::Sampler:   return "Sampler (classic / stretch / granular)";
         case NodeType::Engine:    return "Synth Engine (FM, additive, physical, formant...)";
+        case NodeType::Layer:     return "Synsmith layer (a wave or a modelled object)";
         default:                  return "Block";
     }
 }
@@ -232,7 +233,7 @@ Category categoryForBuiltIn (NodeType t)
         case NodeType::Gain: case NodeType::Tuner: case NodeType::Analyzer:      return Category::Utility;
         case NodeType::Split: case NodeType::Chain: case NodeType::Send: case NodeType::Return: return Category::Routing;
         case NodeType::Plugin:                                                   return Category::Other;
-        case NodeType::Synth: case NodeType::Sampler: case NodeType::Engine:     return Category::Source;
+        case NodeType::Synth: case NodeType::Sampler: case NodeType::Engine: case NodeType::Layer:     return Category::Source;
     }
     return Category::Other;
 }
@@ -645,6 +646,8 @@ Block::Block (NodeType t, std::vector<ParamSpec> s)
         effective[i].store (specs[i].def);
         modulated[i].store (false);
     }
+    keyKnobs[0] = indexOf ("mix");
+    for (auto* k : { "drive", "gain", "fuzz", "amount" }) if (keyKnobs[1] < 0) keyKnobs[1] = indexOf (k);
 }
 
 const FxModel* Block::currentModel() const noexcept

@@ -26,6 +26,7 @@ struct Env
     void kill() noexcept { stage = Idle; level = 0.0f; }
     bool active() const noexcept { return stage != Idle; }
     float next() noexcept;
+    float curve = 0.0f;   // the attack's shape: 0 straight, 1 slow to start, -1 quick to start
 private:
     float attackStep = 1.0f, decayCoef = 0.0f, releaseCoef = 0.0f, sus = 1.0f;
 };
@@ -102,6 +103,9 @@ private:
 void addNoteCommon (std::vector<ParamSpec>&);
 void addNoteVoicing (std::vector<ParamSpec>&);
 
+/** A bank wavetable, ready to play (built once, then cached). */
+namespace keys { std::shared_ptr<const Wavetable> bankTable (const BankEntry&); }
+
 //==============================================================================
 /** Shared by the Synth and the Sampler: voices, MIDI, envelopes, the filter, glide. */
 class NoteBlock : public Block
@@ -141,6 +145,11 @@ protected:
     virtual void renderVoice (Voice&, int index, float* l, float* r, int n) noexcept = 0;
     /** Once per chunk, before the voices: read the knobs. */
     virtual void beginChunk() noexcept {}
+    /** Everything the voices made this chunk (mixL, mixR), onto the buffer: the level, unless a block does more. */
+    virtual void output (juce::AudioBuffer<float>&, int n) noexcept;
+    bool anyActive() const noexcept { for (auto& v : voices) if (v.active()) return true; return false; }
+    juce::uint32 newestAge() const noexcept { juce::uint32 a = 0; for (auto& v : voices) if (v.active()) a = juce::jmax (a, v.age); return a; }
+    int sliceAt = 0;             // where in the chunk the samples being rendered now begin
     /** A one-shot sound plays to its end: note-off doesn't release it. */
     virtual bool holdsThroughNoteOff() const noexcept { return false; }
 

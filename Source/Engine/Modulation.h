@@ -6,7 +6,7 @@
 namespace rig
 {
 /** The kinds of modulation source. */
-enum class ModKind { Lfo = 0, Env, Seq, Level, Pitch };
+enum class ModKind { Lfo = 0, Env, Seq, Level, Pitch, Path, Chaos, Velocity, Wheel, Pressure, Key, Random };
 
 /** What every modulator sees on each control tick (at most 64 samples). */
 struct ModContext
@@ -19,6 +19,10 @@ struct ModContext
     bool pick = false;              // a note was picked during this tick
     float levelDb = -100.0f;        // fast input envelope at the end of the tick
     float pitchHz = 0.0f;           // last detected pitch (0 = none)
+    // played from MIDI (Synsmith): what the keys are doing
+    bool notes = false;             // notes drive this rig: note-ons are the picks, held keys the gate
+    bool gate = false;
+    float velocity = 0.0f, wheel = 0.0f, pressure = 0.0f, key = 0.5f;
 };
 
 //==============================================================================
@@ -154,6 +158,89 @@ private:
 };
 
 //==============================================================================
+/** A movement drawn by hand: 17 points over anything from a tenth of a second to ten minutes, or a number of
+    bars; round and round, once, or there and back; running free or starting with each note. */
+class PathMod : public Modulator
+{
+public:
+    explicit PathMod (int number);
+    static constexpr int points = 17;
+    enum Params { pTime = 0, pSync, pMode, pTrigger, pDepth, pPoint1 };
+    bool isBipolar() const noexcept override { return true; }
+    void tick (const ModContext&) noexcept override;
+    void restart() noexcept override { pos = 0; }
+    /** -1..1 at x (0..1 along the path), smooth through the points. */
+    float at (double x) const noexcept;
+    static double syncBeats (int choice) noexcept;
+    juce::String formatValue (int, float) const override;
+    using Block::formatValue;
+
+private:
+    double pos = 0;
+    int cycle = 0;
+};
+
+/** Never repeats: a strange attractor, slow or fast. */
+class ChaosMod : public Modulator
+{
+public:
+    explicit ChaosMod (int number);
+    enum Params { pSpeed = 0, pWild, pDepth };
+    bool isBipolar() const noexcept override { return true; }
+    void tick (const ModContext&) noexcept override;
+
+private:
+    double x = 0.1, y = 0.0, z = 20.0;
+    float out1 = 0;
+};
+
+/** What the hands are doing: velocity, mod wheel, pressure, which key, or a new random value for each note. */
+class PlayingMod : public Modulator
+{
+public:
+    PlayingMod (ModKind, int id);
+    enum Params { pSmooth = 0, pDepth };
+    bool isBipolar() const noexcept override { return getKind() == ModKind::Key || getKind() == ModKind::Random; }
+    void tick (const ModContext&) noexcept override;
+
+private:
+    float now = 0, held = 0;
+    juce::Random rng;
+};
+
+//==============================================================================
+/** The Play page: the pad that blends the layers (by hand, or following a drawn path), and eight macros that lean
+    the whole sound one way or another without touching the knobs. All of it can be modulated like any block. */
+class LayerBlock;
+class PlayBlock : public Block
+{
+public:
+    PlayBlock();
+    juce::String getName() const override { return "Play"; }
+    juce::String getDetail() const override { return {}; }
+    static constexpr int numMacros = 8, maxPath = 32;
+    enum { pX = 0, pY, pFollow, pTime, pMode, pCount, pMacro1, pPathX1 = pMacro1 + numMacros, pPathY1 = pPathX1 + maxPath, numPlayParams = pPathY1 + maxPath };
+    enum Macro { Bright, Bite, Attack, Tail, Dirt, Width, Space, Motion };
+    static const char* macroTip (int);
+    /** Where the drawn path is at x (0..1 along it). */
+    juce::Point<float> pathPoint (double x) const noexcept;
+    /** Where the puck is now, moved by the path and any modulation. */
+    std::atomic<float> liveX { 0.5f }, liveY { 0.5f }, livePath { 0.0f };
+    void tick (double seconds) noexcept;
+    /** The layers' shares for a place on the pad (a corner each; fewer layers share the corners). */
+    static std::array<float, 4> shares (float x, float y, int layers) noexcept;
+    juce::String formatValue (int, float) const override;
+    using Block::formatValue;
+
+protected:
+    void prepareImpl (double, int) override {}
+    void processImpl (juce::AudioBuffer<float>&, int) noexcept override {}
+
+private:
+    double pos = 0;
+};
+
+//==============================================================================
 /** One knob moved by one source. amount: -1..1 of the knob's travel. */
 struct ModRoute
 {
@@ -172,8 +259,12 @@ class ModMatrix
 public:
     ModMatrix();
 
-    static constexpr int numSources = 9;
-    static constexpr int maxRoutes = 64;
+    static constexpr int numRigSources = 9;    // the guitar rig's: LFOs, envelopes, sequencer, level, pitch
+    static constexpr int numSources = 18;      // and Synsmith's: three paths, chaos, velocity, wheel, pressure, key, random
+    static constexpr int firstPath = 9, chaosSource = 12;
+    static constexpr int maxRoutes = 64, maxSlots = 320;
+    /** The Play page's pad and macros; a route's target "play". */
+    PlayBlock play;
     Modulator& source (int i) const noexcept { return *sources[(size_t) i]; }
     int indexOf (const Modulator*) const noexcept;
     static juce::String targetFor (int sourceIndex) { return "mod:" + juce::String (sourceIndex); }
@@ -187,9 +278,11 @@ public:
     /** Audio thread, engine lock held: find this callback's targets. */
     void resolve (Node& root) noexcept;
     /** Audio thread: run the sources on this chunk of input and move the knobs. */
-    void process (const float* input, int n, double ppqAtStart) noexcept;
+    void process (const float* input, int n, double ppqAtStart, const juce::MidiBuffer* midi = nullptr, int offset = 0) noexcept;
     /** Should the engine tick the sources at all (routes, or the panel is watching)? */
-    bool isActive() const noexcept { return hasRoutes.load() || watching.load(); }
+    bool isActive() const noexcept { return hasRoutes.load() || watching.load() || notesDrive.load(); }
+    /** Notes, not a guitar, drive the modulators (Synsmith). */
+    std::atomic<bool> notesDrive { false };
     std::atomic<bool> watching { false };   // the MOD panel is open: keep the scopes moving
     std::atomic<bool> hasRoutes { false };
     void routesChanged() noexcept;         // call after editing routes (lock held)
@@ -223,7 +316,16 @@ private:
 
     // resolved for this callback
     struct Slot { Block* block; int param; float sum; };
-    std::array<Slot, maxRoutes> slots {};
+    std::array<Slot, maxSlots> slots {};
+    int slotFor (Block*, int param) noexcept;
+    // the macros' reach into the rig, and the layers the pad blends
+    struct MacroHit { int slot, macro; float depth; };
+    std::array<MacroHit, maxSlots> hits {};
+    int numHits = 0, numLayers = 0;
+    std::array<LayerBlock*, 4> layers {};
+    int heldKeys = 0;
+    std::array<bool, 128> down {};
+    float velNow = 0, wheelNow = 0, pressNow = 0, keyNow = 0.5f;
     std::array<int, maxRoutes> routeSlot {};
     int numSlots = 0, numResolved = 0;
     std::array<std::atomic<float>, maxRoutes> liveAmounts {};

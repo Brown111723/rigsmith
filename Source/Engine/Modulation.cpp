@@ -1,4 +1,5 @@
 #include "Modulation.h"
+#include "Layer.h"
 
 namespace rig
 {
@@ -18,6 +19,13 @@ namespace
             case ModKind::Seq:   return juce::Colour (0xffc9a6ff);
             case ModKind::Level: return juce::Colour (0xff3dbe7a);
             case ModKind::Pitch: return juce::Colour (0xffe8d25c);
+            case ModKind::Path:  return n == 1 ? juce::Colour (0xffc79bf2) : n == 2 ? juce::Colour (0xff6fd3b5) : juce::Colour (0xffe59ad0);
+            case ModKind::Chaos: return juce::Colour (0xffd9d36a);
+            case ModKind::Velocity: return juce::Colour (0xffb8c4d2);
+            case ModKind::Wheel: return juce::Colour (0xff9fb7e0);
+            case ModKind::Pressure: return juce::Colour (0xffa8d0c0);
+            case ModKind::Key: return juce::Colour (0xffd0b8a8);
+            case ModKind::Random: return juce::Colour (0xffc8a8c8);
         }
         return juce::Colours::grey;
     }
@@ -45,6 +53,13 @@ juce::String Modulator::getName() const
         case ModKind::Seq:   return "SEQ";
         case ModKind::Level: return "LEVEL";
         case ModKind::Pitch: return "PITCH";
+        case ModKind::Path:  return "Path " + juce::String (number);
+        case ModKind::Chaos: return "Chaos";
+        case ModKind::Velocity: return "Velocity";
+        case ModKind::Wheel: return "Mod wheel";
+        case ModKind::Pressure: return "Pressure";
+        case ModKind::Key: return "Key";
+        case ModKind::Random: return "Random";
     }
     return "MOD";
 }
@@ -58,6 +73,13 @@ juce::String Modulator::describe() const
         case ModKind::Seq:   return "Step sequencer: up to 16 steps, in time";
         case ModKind::Level: return "Input level: follows how hard you play";
         case ModKind::Pitch: return "Input pitch: follows the note you play, low to high";
+        case ModKind::Path: return "A movement you draw, from a tenth of a second to ten minutes long";
+        case ModKind::Chaos: return "Wanders for ever and never repeats";
+        case ModKind::Velocity: return "How hard the last key was hit";
+        case ModKind::Wheel: return "The mod wheel";
+        case ModKind::Pressure: return "How hard you press the key down";
+        case ModKind::Key: return "How high on the keyboard";
+        case ModKind::Random: return "Somewhere new with every note";
     }
     return {};
 }
@@ -200,8 +222,8 @@ void EnvMod::tick (const ModContext& c) noexcept
     const bool below = c.levelDb < thr - 4.0f;
     const double dt = c.numSamples / c.sampleRate;
 
-    if ((c.pick && above) || (above && ! gate)) { stage = Attack; gate = true; }
-    else if (gate && below) { gate = false; if (stage != Idle) stage = Release; }
+    if (c.notes ? c.pick : ((c.pick && above) || (above && ! gate))) { stage = Attack; gate = true; }
+    else if (gate && (c.notes ? ! c.gate : below)) { gate = false; if (stage != Idle) stage = Release; }
 
     const float sus = get (pSustain) * 0.01f;
     switch (stage)
@@ -344,6 +366,187 @@ void PitchMod::tick (const ModContext& c) noexcept
 }
 
 //==============================================================================
+namespace
+{
+const juce::StringArray pathSyncNames { "Free", "1 beat", "1 bar", "2 bars", "4 bars", "8 bars", "16 bars", "32 bars", "64 bars" };
+const double pathSyncBeats[] { 0.0, 1.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0 };
+std::vector<ParamSpec> pathSpecs (int n)
+{
+    std::vector<ParamSpec> s {
+        P ("time", "Length", 0.1f, 600.0f, n == 1 ? 48.0f : n == 2 ? 16.0f : 4.0f, "s").mid (20.0f).dec (1).rand (3.0f, 90.0f),
+        Choice ("sync", "Bars", pathSyncNames, 0),
+        Choice ("mode", "Then", { "Loop", "Once", "There and back" }, 0),
+        Choice ("trigger", "Starts", { "Runs free", "Each note" }, 0),
+        P ("depth", "Depth", 0.0f, 100.0f, 100.0f, "%") };
+    static const float shape[3][PathMod::points] {
+        { 0.3f, 0.42f, 0.55f, 0.5f, 0.44f, 0.6f, 0.78f, 0.74f, 0.64f, 0.4f, 0.2f, 0.26f, 0.36f, 0.55f, 0.68f, 0.5f, 0.3f },
+        { 0.5f, 0.35f, 0.2f, 0.3f, 0.5f, 0.55f, 0.52f, 0.65f, 0.85f, 0.8f, 0.6f, 0.4f, 0.3f, 0.35f, 0.5f, 0.55f, 0.5f },
+        { 0.0f, 0.3f, 0.6f, 0.85f, 1.0f, 0.95f, 0.85f, 0.7f, 0.6f, 0.5f, 0.4f, 0.32f, 0.25f, 0.18f, 0.1f, 0.05f, 0.0f } };
+    for (int i = 0; i < PathMod::points; ++i) s.push_back (P ("y" + juce::String (i + 1), "Point " + juce::String (i + 1), 0.0f, 1.0f, shape[juce::jlimit (0, 2, n - 1)][i]).dec (2));
+    return s;
+}
+}
+
+PathMod::PathMod (int n) : Modulator (ModKind::Path, n, pathSpecs (n)) { id = "mod:" + juce::String (ModMatrix::firstPath + n - 1); }
+double PathMod::syncBeats (int c) noexcept { return pathSyncBeats[juce::jlimit (0, (int) std::size (pathSyncBeats) - 1, c)]; }
+juce::String PathMod::formatValue (int i, float v) const
+{
+    if (i == pTime) return v >= 100.0f ? juce::String ((int) v / 60) + " min " + juce::String ((int) v % 60) + " s" : juce::String (v, v < 10.0f ? 1 : 0) + " s";
+    return Block::formatValue (i, v);
+}
+
+float PathMod::at (double x) const noexcept
+{
+    const double f = juce::jlimit (0.0, 1.0, x) * (points - 1);
+    const int k = juce::jmin ((int) f, points - 2);
+    const float t = (float) (f - k);
+    const bool loops = getChoice (pMode) == 0;
+    auto y = [&] (int i) { if (loops) i = i < 0 ? i + points - 1 : i > points - 1 ? i - points + 1 : i; return get (pPoint1 + juce::jlimit (0, points - 1, i)); };
+    const float a = y (k - 1), b = y (k), c = y (k + 1), d = y (k + 2);
+    const float v = b + 0.5f * t * (c - a + t * (2.0f * a - 5.0f * b + 4.0f * c - d + t * (3.0f * (b - c) + d - a)));
+    return juce::jlimit (0.0f, 1.0f, v) * 2.0f - 1.0f;
+}
+
+void PathMod::tick (const ModContext& c) noexcept
+{
+    const double beats = syncBeats (getChoice (pSync));
+    const double len = beats > 0.0 ? beats * 60.0 / c.bpm : (double) get (pTime);
+    if (c.pick && getChoice (pTrigger) == 1) pos = 0;
+    if (beats > 0.0 && c.ppq >= 0.0 && getChoice (pTrigger) == 0) pos = c.ppq / beats;
+    else pos += c.numSamples / c.sampleRate / juce::jmax (0.05, len);
+    const int m = getChoice (pMode);
+    double x = pos;
+    if (m == 0) x -= std::floor (x);
+    else if (m == 1) x = juce::jmin (1.0, x);
+    else { x = std::fmod (x, 2.0); if (x > 1.0) x = 2.0 - x; }
+    if (pos > 1.0e6) pos = std::fmod (pos, 2.0);
+    livePos.store ((float) x);
+    publish (at (x) * get (pDepth) * 0.01f, c);
+}
+
+ChaosMod::ChaosMod (int n) : Modulator (ModKind::Chaos, n, {
+        P ("speed", "Speed", 0.01f, 10.0f, 0.4f, "x").mid (0.7f).dec (2).rand (0.05f, 3.0f),
+        P ("wild", "Wildness", 0.0f, 100.0f, 50.0f, "%"),
+        P ("depth", "Depth", 0.0f, 100.0f, 100.0f, "%") })
+{ id = "mod:" + juce::String (ModMatrix::chaosSource); }
+
+void ChaosMod::tick (const ModContext& c) noexcept
+{
+    // Lorenz, in steps small enough to stay on the butterfly
+    double left = juce::jmin (0.2, get (pSpeed) * c.numSamples / c.sampleRate * 1.6);
+    const double rho = 24.5 + 20.0 * get (pWild) * 0.01;
+    while (left > 0)
+    {
+        const double h = juce::jmin (0.006, left);
+        const double dx = 10.0 * (y - x), dy = x * (rho - z) - y, dz = x * y - 8.0 / 3.0 * z;
+        x += h * dx; y += h * dy; z += h * dz;
+        left -= h;
+    }
+    if (! std::isfinite (x + y + z) || std::abs (x) > 200.0) { x = 0.1; y = 0; z = 20; }
+    out1 = (float) juce::jlimit (-1.0, 1.0, x / 20.0);
+    livePos.store (out1);
+    publish (out1 * get (pDepth) * 0.01f, c);
+}
+
+PlayingMod::PlayingMod (ModKind k, int index) : Modulator (k, 1, {
+        P ("smooth", "Smooth", 0.0f, 2000.0f, k == ModKind::Velocity || k == ModKind::Random ? 5.0f : 30.0f, "ms").mid (120.0f),
+        P ("depth", "Depth", 0.0f, 100.0f, 100.0f, "%") })
+{ id = "mod:" + juce::String (index); }
+
+void PlayingMod::tick (const ModContext& c) noexcept
+{
+    switch (getKind())
+    {
+        case ModKind::Velocity: held = c.velocity; break;
+        case ModKind::Wheel: held = c.wheel; break;
+        case ModKind::Pressure: held = c.pressure; break;
+        case ModKind::Key: held = c.key * 2.0f - 1.0f; break;
+        default: if (c.pick) held = rng.nextFloat() * 2.0f - 1.0f; break;
+    }
+    now = held + (now - held) * msCoef (get (pSmooth), c.sampleRate, c.numSamples);
+    livePos.store (now);
+    publish (now * get (pDepth) * 0.01f, c);
+}
+
+//==============================================================================
+namespace
+{
+std::vector<ParamSpec> playSpecs()
+{
+    std::vector<ParamSpec> s {
+        P ("padx", "Pad left and right", 0.0f, 1.0f, 0.5f).dec (2), P ("pady", "Pad up and down", 0.0f, 1.0f, 0.5f).dec (2),
+        Choice ("follow", "Pad", { "By hand", "Follow a path" }, 0),
+        P ("padtime", "Path time", 0.5f, 600.0f, 32.0f, "s").mid (24.0f).dec (0),
+        Choice ("padmode", "Then", { "Loop", "There and back" }, 0),
+        P ("padcount", "Points", 0.0f, (float) PlayBlock::maxPath, 0.0f).dec (0) };
+    static const char* names[] { "Bright", "Bite", "Attack", "Tail", "Dirt", "Width", "Space", "Motion" };
+    for (auto* n : names) s.push_back (P (juce::String (n).toLowerCase(), n, -100.0f, 100.0f, 0.0f).dec (0).rand (-60.0f, 60.0f));
+    for (int i = 0; i < PlayBlock::maxPath; ++i) s.push_back (P ("px" + juce::String (i + 1), "Path x", 0.0f, 1.0f, 0.5f).dec (3).fixed());
+    for (int i = 0; i < PlayBlock::maxPath; ++i) s.push_back (P ("py" + juce::String (i + 1), "Path y", 0.0f, 1.0f, 0.5f).dec (3).fixed());
+    return s;
+}
+}
+
+PlayBlock::PlayBlock() : Block (NodeType::Modulator, playSpecs()) { id = "play"; }
+
+const char* PlayBlock::macroTip (int m)
+{
+    static const char* t[] { "Every layer's filter opens or closes", "Resonance, and a sharper strike", "Slower or snappier starts", "Longer or shorter endings, and how long things ring",
+                             "Drive, folding, roughness and every distortion after them", "Wider or narrower", "Every reverb and delay", "How far everything that moves, moves" };
+    return t[juce::jlimit (0, 7, m)];
+}
+
+juce::String PlayBlock::formatValue (int i, float v) const
+{
+    if (i >= pMacro1 && i < pMacro1 + numMacros) return (v > 0.5f ? "+" : "") + juce::String (juce::roundToInt (v));
+    if (i == pTime) return v >= 100.0f ? juce::String ((int) v / 60) + " min " + juce::String ((int) v % 60) + " s" : juce::String (juce::roundToInt (v)) + " s";
+    return Block::formatValue (i, v);
+}
+
+juce::Point<float> PlayBlock::pathPoint (double x) const noexcept
+{
+    const int n = juce::jlimit (0, maxPath, juce::roundToInt (getBase (pCount)));
+    if (n < 2) return { get (pX), get (pY) };
+    const bool loops = getChoice (pMode) == 0;
+    const double f = juce::jlimit (0.0, 1.0, x) * (loops ? n : n - 1);
+    const int k = juce::jmin ((int) f, loops ? n - 1 : n - 2);
+    const float t = (float) (f - k);
+    auto p = [&] (int i) { i = loops ? (i % n + n) % n : juce::jlimit (0, n - 1, i); return juce::Point<float> (getBase (pPathX1 + i), getBase (pPathY1 + i)); };
+    const auto a = p (k - 1), b = p (k), c = p (k + 1), d = p (k + 2);
+    auto cr = [t] (float q, float w, float e, float r) { return juce::jlimit (0.0f, 1.0f, w + 0.5f * t * (e - q + t * (2.0f * q - 5.0f * w + 4.0f * e - r + t * (3.0f * (w - e) + r - q)))); };
+    return { cr (a.x, b.x, c.x, d.x), cr (a.y, b.y, c.y, d.y) };
+}
+
+void PlayBlock::tick (double seconds) noexcept
+{
+    float x = get (pX), y = get (pY);
+    if (getChoice (pFollow) == 1 && getBase (pCount) > 1.5f)
+    {
+        pos += seconds / juce::jmax (0.5f, get (pTime));
+        double q = std::fmod (pos, 2.0);
+        if (getChoice (pMode) == 0) q = std::fmod (q, 1.0); else if (q > 1.0) q = 2.0 - q;
+        const auto p = pathPoint (q);
+        livePath.store ((float) q);
+        // anything modulating the pad leans it off the path
+        x = juce::jlimit (0.0f, 1.0f, p.x + get (pX) - getBase (pX));
+        y = juce::jlimit (0.0f, 1.0f, p.y + get (pY) - getBase (pY));
+    }
+    liveX.store (x); liveY.store (y);
+}
+
+std::array<float, 4> PlayBlock::shares (float x, float y, int n) noexcept
+{
+    const float w[4] { (1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y };
+    std::array<float, 4> out {};
+    n = juce::jlimit (1, 4, n);
+    for (int c = 0; c < 4; ++c) out[(size_t) (c % n)] += w[c];
+    float peak = 0.0f;
+    for (int i = 0; i < n; ++i) { out[(size_t) i] = std::sqrt (out[(size_t) i]); peak = juce::jmax (peak, out[(size_t) i]); }
+    if (peak > 0.0f) for (int i = 0; i < n; ++i) out[(size_t) i] /= peak;
+    return out;
+}
+
+//==============================================================================
 ModMatrix::ModMatrix()
 {
     for (int i = 1; i <= 3; ++i) sources.push_back (std::make_unique<LfoMod> (i));
@@ -351,6 +554,11 @@ ModMatrix::ModMatrix()
     sources.push_back (std::make_unique<SeqMod> (1));
     sources.push_back (std::make_unique<LevelMod> (1));
     sources.push_back (std::make_unique<PitchMod> (1));
+    for (int i = 1; i <= 3; ++i) sources.push_back (std::make_unique<PathMod> (i));
+    sources.push_back (std::make_unique<ChaosMod> (1));
+    int k = (int) sources.size();
+    for (auto kind : { ModKind::Velocity, ModKind::Wheel, ModKind::Pressure, ModKind::Key, ModKind::Random }) sources.push_back (std::make_unique<PlayingMod> (kind, k++));
+    jassert ((int) sources.size() == numSources);
 }
 
 int ModMatrix::indexOf (const Modulator* m) const noexcept
@@ -372,6 +580,8 @@ void ModMatrix::prepare (double sr, int maxBlock)
     sampleRate = sr;
     tuner.prepare (sr);
     for (auto& s : sources) { s->prepare (sr, maxBlock); s->restart(); }
+    play.prepare (sr, maxBlock);
+    heldKeys = 0; down.fill (false);
     fastEnv = slowEnv = 0.0f;
 }
 
@@ -406,28 +616,87 @@ static Block* findBlock (Node& n, const juce::String& id) noexcept
     return nullptr;
 }
 
+int ModMatrix::slotFor (Block* b, int param) noexcept
+{
+    for (int s = 0; s < numSlots; ++s)
+        if (slots[(size_t) s].block == b && slots[(size_t) s].param == param) return s;
+    if (numSlots >= maxSlots) return -1;
+    slots[(size_t) numSlots] = { b, param, 0.0f };
+    return numSlots++;
+}
+
+template <typename F> static void eachBlock (Node& n, F&& f) noexcept
+{
+    if (auto* c = dynamic_cast<Chain*> (&n)) for (auto& child : c->nodes) eachBlock (*child, f);
+    else if (auto* s = dynamic_cast<Split*> (&n)) for (auto& br : s->branches) eachBlock (*br->chain, f);
+    else if (auto* b = dynamic_cast<Block*> (&n)) f (*b);
+}
+
 void ModMatrix::resolve (Node& root) noexcept
 {
-    numSlots = numResolved = 0;
+    numSlots = numResolved = numHits = 0;
     for (size_t ri = 0; ri < routes.size(); ++ri)
     {
         auto& r = routes[ri];
         if (numResolved >= maxRoutes || ! juce::isPositiveAndBelow (r.source, numSources)) continue;
-        Block* b = r.target.startsWith ("mod:") ? sourceFromTarget (r.target) : findBlock (root, r.target);
+        Block* b = r.target.startsWith ("mod:") ? sourceFromTarget (r.target) : r.target == "play" ? &play : findBlock (root, r.target);
         if (b == nullptr || ! juce::isPositiveAndBelow (r.param, b->numParams())) continue;
-        int slot = -1;
-        for (int s = 0; s < numSlots; ++s)
-            if (slots[(size_t) s].block == b && slots[(size_t) s].param == r.param) { slot = s; break; }
-        if (slot < 0) { slot = numSlots++; slots[(size_t) slot] = { b, r.param, 0.0f }; }
+        const int slot = slotFor (b, r.param);
+        if (slot < 0) continue;
         resolvedIndex[(size_t) numResolved] = (int) ri;
         resolvedSources[(size_t) numResolved] = sources[(size_t) r.source].get();
         routeSlot[(size_t) numResolved] = slot;
         ++numResolved;
     }
+    if (! notesDrive.load (std::memory_order_relaxed)) return;
+    // the layers, in order, and what each macro reaches
+    numLayers = 0;
+    using L = LayerBlock; using M = PlayBlock;
+    struct Reach { int macro, param; float depth; };
+    static constexpr Reach reach[] {
+        { M::Bright, L::pFCut, 0.42f }, { M::Bright, L::pHarm, 0.12f }, { M::Bright, L::pForce, 0.25f },
+        { M::Bite, L::pFRes, 0.55f }, { M::Bite, L::pRough, 0.35f },
+        { M::Attack, L::pAAtk, 0.5f }, { M::Attack, L::pEAtk, 0.35f },
+        { M::Tail, L::pARel, 0.4f }, { M::Tail, L::pRing, 0.35f }, { M::Tail, L::pEDec, 0.2f },
+        { M::Dirt, L::pFDrive, 0.6f }, { M::Dirt, L::pFold, 0.35f }, { M::Dirt, L::pChaos, 0.25f },
+        { M::Width, L::pWidth, 0.5f }, { M::Width, L::pSpread, 0.4f }, { M::Width, L::pDet, 0.2f },
+        { M::Space, L::pCloud, 0.3f } };
+    eachBlock (root, [this] (Block& b) noexcept
+    {
+        auto hit = [&] (int macro, int param, float depth) { if (param < 0 || numHits >= maxSlots) return; const int s = slotFor (&b, param); if (s >= 0) hits[(size_t) numHits++] = { s, macro, depth }; };
+        if (auto* l = dynamic_cast<LayerBlock*> (&b))
+        {
+            if (numLayers < 4) { l->slot.store (numLayers, std::memory_order_relaxed); layers[(size_t) numLayers++] = l; }
+            for (auto& r : reach) hit (r.macro, r.param, r.depth);
+            return;
+        }
+        const auto cat = b.getCategory();
+        if (cat == Category::Reverb || cat == Category::Delay) hit (M::Space, b.spaceKnob(), 0.45f);
+        else if (cat == Category::Drive) hit (M::Dirt, b.dirtKnob(), 0.4f);
+    });
 }
 
-void ModMatrix::process (const float* in, int n, double ppq) noexcept
+void ModMatrix::process (const float* in, int n, double ppq, const juce::MidiBuffer* midi, int offset) noexcept
 {
+    const bool notes = notesDrive.load (std::memory_order_relaxed);
+    bool noteOn = false;
+    if (notes && midi != nullptr)
+        for (auto it = midi->findNextSamplePosition (offset); it != midi->cend(); ++it)
+        {
+            const auto meta = *it;
+            if (meta.samplePosition >= offset + n) break;
+            const auto m = meta.getMessage();
+            if (m.isNoteOn())
+            {
+                noteOn = true; velNow = m.getFloatVelocity(); keyNow = juce::jlimit (0.0f, 1.0f, (float) (m.getNoteNumber() - 24) / 72.0f);
+                if (! down[(size_t) m.getNoteNumber()]) { down[(size_t) m.getNoteNumber()] = true; ++heldKeys; }
+            }
+            else if (m.isNoteOff()) { if (down[(size_t) m.getNoteNumber()]) { down[(size_t) m.getNoteNumber()] = false; --heldKeys; } }
+            else if (m.isController() && m.getControllerNumber() == 1) wheelNow = (float) m.getControllerValue() / 127.0f;
+            else if (m.isController() && (m.getControllerNumber() == 120 || m.getControllerNumber() == 123)) { down.fill (false); heldKeys = 0; }
+            else if (m.isChannelPressure()) pressNow = (float) m.getChannelPressureValue() / 127.0f;
+            else if (m.isAftertouch()) pressNow = (float) m.getAfterTouchValue() / 127.0f;
+        }
     // picking: a fast envelope jumping well above a slow one
     bool pick = false;
     const float fa = std::exp (-1.0f / (0.0005f * (float) sampleRate)), fr = std::exp (-1.0f / (0.02f * (float) sampleRate));
@@ -462,14 +731,33 @@ void ModMatrix::process (const float* in, int n, double ppq) noexcept
     c.pick = pick;
     c.levelDb = gainToDb (fastEnv);
     c.pitchHz = pitchHz.load (std::memory_order_relaxed);
+    c.notes = notes; c.gate = heldKeys > 0; c.velocity = velNow; c.wheel = wheelNow; c.pressure = pressNow; c.key = keyNow;
+    if (notes) c.pick = noteOn;
+    if (noteOn) pickedFlash.store (true);
     for (auto& s : sources) s->tick (c);
 
     for (int s = 0; s < numSlots; ++s) slots[(size_t) s].sum = 0.0f;
+    // the Motion macro: how far everything that moves, moves
+    const float motion = notes ? juce::jmax (0.0f, 1.0f + play.get (PlayBlock::pMacro1 + PlayBlock::Motion) * 0.01f) : 1.0f;
     for (int r = 0; r < numResolved; ++r)
-        slots[(size_t) routeSlot[(size_t) r]].sum += liveAmounts[(size_t) resolvedIndex[(size_t) r]].load (std::memory_order_relaxed)
+        slots[(size_t) routeSlot[(size_t) r]].sum += motion * liveAmounts[(size_t) resolvedIndex[(size_t) r]].load (std::memory_order_relaxed)
                                                      * resolvedSources[(size_t) r]->value();
+    if (notes)
+    {
+        // the Play page first (it may be modulated itself), then what its macros move
+        for (int s = 0; s < numSlots; ++s) if (slots[(size_t) s].block == &play) play.modulate (slots[(size_t) s].param, slots[(size_t) s].sum);
+        play.tick (n / sampleRate);
+        for (int h = 0; h < numHits; ++h) slots[(size_t) hits[(size_t) h].slot].sum += hits[(size_t) h].depth * 0.01f * play.get (PlayBlock::pMacro1 + hits[(size_t) h].macro);
+        const auto sh = PlayBlock::shares (play.liveX.load(), play.liveY.load(), numLayers);
+        for (int i = 0; i < numLayers; ++i)
+        {
+            layers[(size_t) i]->blend.store (numLayers < 2 ? 1.0f : sh[(size_t) i], std::memory_order_relaxed);
+            layers[(size_t) i]->bpmIfFree.store (bpm.load (std::memory_order_relaxed), std::memory_order_relaxed);
+        }
+    }
     for (int s = 0; s < numSlots; ++s)
-        slots[(size_t) s].block->modulate (slots[(size_t) s].param, slots[(size_t) s].sum);
+        if (slots[(size_t) s].block != &play)
+            slots[(size_t) s].block->modulate (slots[(size_t) s].param, slots[(size_t) s].sum);
 }
 
 void ModMatrix::analysePitch()
@@ -510,6 +798,7 @@ juce::ValueTree ModMatrix::toState() const
         s.setProperty ("index", i, nullptr);
         v.appendChild (s, nullptr);
     }
+    if (notesDrive.load()) { auto p = play.toState(); p.setProperty ("play", 1, nullptr); v.appendChild (p, nullptr); }
     for (auto& r : routes)
     {
         juce::ValueTree rt ("Route");
@@ -526,6 +815,7 @@ void ModMatrix::resetToDefaults()
 {
     for (auto& s : sources)
         for (int p = 0; p < s->numParams(); ++p) s->set (p, s->getSpecs()[(size_t) p].def);
+    for (int p = 0; p < play.numParams(); ++p) play.set (p, play.getSpecs()[(size_t) p].def);
     bpm = 120.0f;
 }
 
@@ -534,6 +824,7 @@ void ModMatrix::fromState (const juce::ValueTree& v)
     routes.clear();
     for (auto& s : sources)
         for (int p = 0; p < s->numParams(); ++p) s->unmodulate (p);
+    for (int p = 0; p < play.numParams(); ++p) play.unmodulate (p);
     resetToDefaults();
     struct Done { ModMatrix& m; ~Done() { m.routesChanged(); } } done { *this };
     if (! v.hasType ("Modulation")) return;
@@ -550,6 +841,7 @@ void ModMatrix::fromState (const juce::ValueTree& v)
             if (juce::isPositiveAndBelow (r.source, numSources) && r.target.isNotEmpty() && (int) routes.size() < maxRoutes)
                 routes.push_back (r);
         }
+        else if (c.hasProperty ("play")) { auto copy = c.createCopy(); copy.setProperty ("id", "play", nullptr); play.fromState (copy); }
         else if (c.hasProperty ("index"))
         {
             const int i = (int) c["index"];

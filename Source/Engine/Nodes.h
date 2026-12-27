@@ -32,6 +32,8 @@ enum class NodeType
     Send, Return,
     // v0.26: scoring sound design (Synsmith): the crushed parallel copy, and rhythmic motion
     Punish, Motion,
+    // v0.34: a Synsmith layer (one wavetable or modelled oscillator and everything it needs)
+    Layer,
     // v0.30: Synsmith's synthesis engines (FM, additive, physical models...) in one block
     Engine
 };
@@ -91,8 +93,9 @@ struct RigBuses
     static constexpr int numBuses = 4;
     struct Bus { juce::AudioBuffer<float> audio; int len = 0; juce::uint64 cycle = 0; };
     std::array<Bus, numBuses> bus;
+    std::array<std::vector<float>, 4> layers;   // Synsmith's layers, for the ones they modulate (a layer earlier in the split: this chunk; later: the last one)
     juce::uint64 cycle = 1;
-    void prepare (int maxBlock) { for (auto& b : bus) { b.audio.setSize (2, maxBlock, false, true, false); b.audio.clear(); b.len = 0; b.cycle = 0; } }
+    void prepare (int maxBlock) { for (auto& b : bus) { b.audio.setSize (2, maxBlock, false, true, false); b.audio.clear(); b.len = 0; b.cycle = 0; } for (auto& l : layers) l.assign ((size_t) maxBlock, 0.0f); }
     static inline thread_local RigBuses* current = nullptr;
 };
 
@@ -344,6 +347,9 @@ public:
     /** The effect panel's title: "Reverb - Plate", "Overdrive - Ibanez Tube Screamer", "Compressor". */
     juce::String panelTitle() const;
     juce::String formatValue (int i) const;
+    /** The knob the Space / Dirt macros move: mix, or drive (-1: none). Found once. */
+    int spaceKnob() const noexcept { return keyKnobs[0]; }
+    int dirtKnob() const noexcept { return keyKnobs[1]; }
     virtual juce::String formatValue (int i, float v) const;
     /** Which parameters the panel shows as knobs, in order (empty: all of them, as declared). */
     virtual std::vector<int> panelOrder() const { return fxModels != nullptr ? modelPanel ({}) : std::vector<int>(); }
@@ -417,6 +423,7 @@ protected:
     std::vector<ParamSpec> specs;
     std::unique_ptr<std::atomic<float>[]> values, effective;
     std::unique_ptr<std::atomic<bool>[]> modulated;
+    int keyKnobs[2] { -1, -1 };
     const std::vector<FxModel>* fxModels = nullptr;
     int modelParam = -1;
     // the model's colour, on the audio thread

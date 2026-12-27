@@ -1,4 +1,5 @@
 // Headless smoke tests for the Rigsmith engine. Build with -DRIGSMITH_TESTS=ON.
+#include "Engine/Layer.h"
 #include "Engine/Engine.h"
 #include "Engine/Randomiser.h"
 #include "Engine/Synth.h"
@@ -693,6 +694,39 @@ int main (int argc, char** argv)
             blk.onChoiceChanged (EngineBlock::pEngine);
             CHECK (blk.getBase (EngineBlock::pCut) == 700.0f && blk.getParamName (EngineBlock::pE1) == "Material",
                    "switching engines keeps the filter; the knobs take the engine's names");
+        }
+
+        // Synsmith's layer: every modelled object, set ringing every way, plays, stays finite and dies away; and a
+        // layer hears the one that drives it
+        {
+            juce::String quiet, wild, hangs;
+            for (int kind = 0; kind < ModelVoice::numKinds; ++kind)
+                for (int ex = 0; ex < ModelVoice::numExciters; ++ex)
+                    for (float morph : { 0.0f, 100.0f })
+                    {
+                        LayerBlock blk;
+                        blk.set (LayerBlock::pSource, 1); blk.set (LayerBlock::pKind, (float) kind); blk.set (LayerBlock::pExciter, (float) ex); blk.set (LayerBlock::pMorph, morph);
+                        blk.set (LayerBlock::pChaos, 80); blk.set (LayerBlock::pForce, 100); blk.set (LayerBlock::pRing, 2); blk.set (LayerBlock::pModBy, 2); blk.set (LayerBlock::pFType, 5);
+                        blk.prepare (48000.0, 64);
+                        RigBuses buses; buses.prepare (64); RigBuses::current = &buses;
+                        double sum = 0, tail = 0; float pk = 0; bool finite = true;
+                        for (int b = 0; b < 3750; ++b)
+                        {
+                            for (int i = 0; i < 64; ++i) buses.layers[1][(size_t) i] = b < 750 ? 0.4f * std::sin (0.021f * (float) (b * 64 + i)) : 0.0f;
+                            juce::AudioBuffer<float> buf (2, 64); buf.clear();
+                            juce::MidiBuffer midi;
+                            if (b == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 45, (juce::uint8) 110), 0);
+                            if (b == 750) midi.addEvent (juce::MidiMessage::noteOff (1, 45), 0);
+                            RigMidi::events = &midi; blk.process (buf, 64); RigMidi::events = nullptr;
+                            for (int i = 0; i < 64; ++i) { const float x = buf.getSample (0, i); finite = finite && std::isfinite (x); pk = juce::jmax (pk, std::abs (x)); (b < 750 ? sum : tail) += b < 750 || b > 3000 ? x * x : 0.0f; }
+                        }
+                        RigBuses::current = nullptr;
+                        const auto name = ModelVoice::kindNames()[kind] + "/" + ModelVoice::exciterNames()[ex] + (morph > 0 ? "+ " : " ");
+                        if (! finite || pk > 2.0f) wild << name;
+                        else if (std::sqrt (sum / 48000.0) < 0.004) quiet << name;
+                        if (std::sqrt (tail / 48000.0) > 0.0005) hangs << name;
+                    }
+            CHECK (quiet.isEmpty() && wild.isEmpty() && hangs.isEmpty(), "six kinds of modelled object, rung five ways, both ends (silent: " + quiet + "; broken: " + wild + "; never stopping: " + hangs + ")");
         }
 
         // the library: every recipe builds as written (sources, knobs, effects, LFO routes), plays, doesn't clip

@@ -1,5 +1,6 @@
 #include "Engine.h"
 #include "Engines.h"
+#include "Layer.h"
 #include "PluginScanner.h"
 #include "FactoryPresets.h"
 #include "StylePresets.h"
@@ -792,7 +793,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, 
                 RigKey::length = len;
             }
             if (modOn && keyed)
-                mods.process (keyBuffer.data(), len, hostPpq >= 0.0 ? hostPpq + off * beatsPerSample : -1.0);
+                mods.process (keyBuffer.data(), len, hostPpq >= 0.0 ? hostPpq + off * beatsPerSample : -1.0, &midi, off);
             RigIo::offset = off;
             RigIo::bpm = mods.hostBpm.load();
             RigIo::ppq = hostPpq >= 0.0 ? hostPpq : -1.0;
@@ -954,6 +955,7 @@ void Engine::removeModRoutesFrom (int source)
 Block* Engine::findModTarget (const juce::String& target)
 {
     if (auto* m = mods.sourceFromTarget (target)) return m;
+    if (target == "play") return &mods.play;
     return dynamic_cast<Block*> (findNode (target));
 }
 
@@ -1252,6 +1254,7 @@ std::unique_ptr<Node> Engine::createNode (NodeType type) const
         case NodeType::Synth:     return std::make_unique<SynthBlock>();
         case NodeType::Sampler:   return std::make_unique<SamplerBlock>();
         case NodeType::Engine:    return std::make_unique<EngineBlock>();
+        case NodeType::Layer:     return std::make_unique<LayerBlock>();
         case NodeType::Plugin: break;
     }
     return nullptr;
@@ -1322,6 +1325,7 @@ std::unique_ptr<Node> Engine::makeNode (NodeType type)
         case NodeType::Synth:     return std::make_unique<SynthBlock>();
         case NodeType::Sampler:   return std::make_unique<SamplerBlock>();
         case NodeType::Engine:    return std::make_unique<EngineBlock>();
+        case NodeType::Layer:     return std::make_unique<LayerBlock>();
         case NodeType::Plugin: break;
     }
     return nullptr;

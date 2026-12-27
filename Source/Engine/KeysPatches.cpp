@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "PatchKit.h"
 
 // Synsmith's starting points: the rig with a Synth or Sampler (or layers of them on a split) at
 // the front instead of an amp. Every patch is built from the blocks themselves, so the dice,
@@ -722,12 +723,23 @@ void Engine::applyKeysPatchMods (int index, Chain& built, juce::StringArray* pro
     }
 }
 
+namespace patchkit
+{
+bool set (Block& b, const juce::String& id, const juce::String& value, juce::StringArray* problems, const juce::String& where) { return applyValue (b, id, value, problems, where); }
+void effects (Chain& c, Engine& e, const juce::String& list, juce::StringArray* problems, const juce::String& where) { addFxUnits (c, e, list, problems, where); }
+std::vector<std::pair<juce::String, juce::String>> list (const juce::String& text, const char* separator) { return pairs (text, separator); }
+}
+
 void Engine::loadKeysPatch (int index)
 {
-    if (dirty) checkpoint();
     index = juce::jlimit (0, numMeta - 1, index);
+    installRig (buildKeysPatch (index), keysMeta[index].name, [this, index] { applyKeysPatchMods (index, *root); });
+}
+
+void Engine::installRig (std::unique_ptr<Chain> r, const juce::String& name, const std::function<void()>& after)
+{
+    if (dirty) checkpoint();
     factoryScenes.clear();
-    auto r = buildKeysPatch (index);
     // the last patch's modulation goes with it
     {
         const juce::ScopedLock sl (lock);
@@ -742,8 +754,8 @@ void Engine::loadKeysPatch (int index)
     if (r != nullptr) announceDeletion (*r);
     r.reset();
 
-    applyKeysPatchMods (index, *root);
-    presetName = keysMeta[index].name;
+    if (after) after();
+    presetName = name;
     presetFile = juce::File();
     for (int i = 0; i < kNumScenes; ++i) sceneNames[i] = juce::String::charToString ((juce::juce_wchar) ('A' + i));
     for (auto& s : scenes) s = captureScene();
