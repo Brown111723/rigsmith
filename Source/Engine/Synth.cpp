@@ -678,8 +678,9 @@ void keys::FilterState::run (int type, float hz, float res, double sr, float* l,
             else if (type == 18)
             {
                 // phaser: four all-passes at the cutoff, mixed with the dry sound, resonance feeds back
-                float y = x + res * 0.7f * ap[3][c];
+                float y = x + res * 0.7f * onePole[c];
                 for (int st = 0; st < 4; ++st) { const float out = apC * y + ap[st][c]; ap[st][c] = y - apC * out; y = out; }
+                onePole[c] = y;     // (its own last output: feeding a stage's memory back could run away)
                 x = (x + y) * 0.5f;
             }
             ch[c][i] = x;

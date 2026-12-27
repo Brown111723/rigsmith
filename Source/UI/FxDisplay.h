@@ -50,6 +50,11 @@ private:
     void drawGrid (juce::Graphics&, bool freqAxis, float dbRange);
     void drawSpectrum (juce::Graphics&);
     void drawSteps (juce::Graphics&);
+    // Motion's steps: which lane is being drawn on, and drawing on it
+    int motionLane = 0, motionHeld = -1; float motionLast = 0;
+    juce::Rectangle<float> stepsArea() const;
+    juce::Rectangle<float> laneTab (int) const;
+    void stepsMenu();
     void drawResponse (juce::Graphics&);
     void drawDynamics (juce::Graphics&);
     void drawShaper (juce::Graphics&);

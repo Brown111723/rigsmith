@@ -430,7 +430,7 @@ std::unique_ptr<Chain> buildStyle (const StylePreset& s, StyleParts& parts)
     {
         auto d = std::make_unique<DelayBlock>();
         d->set (DelayBlock::pMode, (float) s.delayMode);
-        d->set (DelayBlock::pTime, s.delayMs);
+        d->set (DelayBlock::pTime, s.delayMs); d->set (DelayBlock::pSync, 1.0f);
         d->set (DelayBlock::pFeedback, s.delayFb);
         d->set (DelayBlock::pMix, s.delayMix);
         d->set (DelayBlock::pHighCut, 5000.0f);

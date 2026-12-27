@@ -10,6 +10,19 @@ namespace
     using V = std::vector<std::pair<juce::String, float>>;
     FactoryPreset fp (const char* name, const char* blurb, V v) { return { name, blurb, std::move (v) }; }
 
+    /** A Motion with steps of its own: levels, then pans, filter and repeats (0..1, spaces between; they go round to sixteen). */
+    FactoryPreset drawn (const char* name, const char* blurb, V v, const char* levels, const char* pans = "", const char* cuts = "", const char* repeats = "")
+    {
+        v.push_back ({ "own", 1.0f });
+        const std::pair<const char*, const char*> lanes[] { { "s", levels }, { "sp", pans }, { "sc", cuts }, { "sr", repeats } };
+        for (auto& [id, text] : lanes)
+        {
+            const auto t = juce::StringArray::fromTokens (text, " ", "");
+            if (! t.isEmpty() && t[0].isNotEmpty()) for (int i = 0; i < 16; ++i) v.push_back ({ id + juce::String (i + 1), t[i % t.size()].getFloatValue() });
+        }
+        return { name, blurb, std::move (v) };
+    }
+
     /** An amp model's index by (part of) its name. */
     float amp (const char* name)
     {
@@ -211,6 +224,19 @@ namespace
             fp ("Wide chamber", "No gate: a wide chamber and a gentle glue", { { "depth", 0 }, { "ir", 1 }, { "irmix", 35 }, { "width", 150 }, { "glue", 20 } }),
             fp ("Clave space", "Clave rhythm into a pulsing rhythmic IR", { { "pattern", 15 }, { "depth", 85 }, { "ir", 6 }, { "irmix", 40 } }),
             fp ("Half-time doom", "Half-time hits, dark and heavy, filter low", { { "pattern", 22 }, { "rate", 4 }, { "depth", 80 }, { "filter", 40 }, { "fbase", 120 }, { "ir", 3 }, { "irmix", 30 }, { "low", 4 }, { "high", -3 } }),
+            // (v0.36) drawn steps: levels, pans, filter, repeats
+            drawn ("Ratchet", "Steps that repeat themselves, faster and faster", { { "rate", 4 } }, "1 .8 1 .7 1 .8 1 1", "", "", "0 0 .2 0 0 .4 .6 1"),
+            drawn ("Seven", "Seven steps over a four: never lands twice", { { "steps", 7 }, { "len", 70 } }, "1 0 .6 0 .9 0 .4"),
+            drawn ("Five legged", "Five steps, the filter climbing", { { "steps", 5 }, { "filter", 75 }, { "fres", 45 }, { "fsrc", 3 } }, "1 .5 .8 .5 .9", "", "0 .3 .5 .7 1"),
+            drawn ("Talking machine", "The steps say vowels", { { "ftype", 7 }, { "filter", 100 }, { "fres", 60 }, { "fsrc", 3 }, { "depth", 60 } }, "1 .6 1 .4 .9 .7 1 .3", "", "1 .2 .7 0 .5 .9 .1 .6"),
+            drawn ("Broken wing", "Hard left, hard right, missing beats", { { "pan", 100 }, { "ownpan", 1 }, { "len", 60 }, { "chance", 70 } }, "1 0 .7 1 0 .8 0 1 1 0 .6 0 1 .5 0 .9", "0 .5 1 0 .5 1 .5 0 1 .5 0 .5 1 0 .5 1"),
+            drawn ("Jackhammer", "Fuzz on every hit, repeats at the end of the bar", { { "dirt", 3 }, { "dirtamt", 65 }, { "dirtfollow", 90 }, { "len", 55 }, { "glue", 35 } }, "1 0 1 1 0 1 0 1 1 0 1 1 0 1 1 1", "", "", "0 0 0 0 0 0 0 0 0 0 0 0 0 .4 .6 1"),
+            drawn ("Rust gate", "Shredded, gated, filtered down a step at a time", { { "dirt", 6 }, { "dirtamt", 45 }, { "ftype", 5 }, { "filter", 80 }, { "fres", 50 }, { "fsrc", 3 } }, "1 1 0 1 1 0 1 0", "", "1 .85 .7 .6 .5 .35 .2 0"),
+            drawn ("Skipping disc", "The same moment, eight times, then on", { { "rate", 4 }, { "depth", 40 } }, "1 1 1 1 1 1 1 1", "", "", "0 0 1 0 0 .8 0 0"),
+            drawn ("Slow machinery", "Half bars that open and shut", { { "rate", 7 }, { "steps", 6 }, { "filter", 85 }, { "fres", 35 }, { "fsrc", 3 }, { "smooth", 100 }, { "depth", 50 } }, "1 .4 .8 .2 .9 .5", "", ".2 .8 .4 1 .1 .6"),
+            drawn ("Falling hammers", "Each hit drops away: a gate with a shape", { { "shape", 90 }, { "rate", 4 } }, "1 .5 .7 .5 .9 .5 .7 .6"),
+            drawn ("Scream at four", "A resonance howls on the last beat", { { "dirt", 7 }, { "dirtamt", 80 }, { "dirtfollow", 100 }, { "depth", 35 } }, ".1 0 .1 0 .2 0 .1 0 .1 0 .2 0 1 .8 .6 1"),
+            drawn ("Trapdoor", "Everything stops where you least expect it", { { "steps", 11 }, { "smooth", 0 } }, "1 1 1 0 0 1 1 1 1 0 1", "", "", "0 0 .2 0 0 0 0 .4 0 0 .2"),
         };
 
         //--- Filter ---------------------------------------------------------------
@@ -298,8 +324,8 @@ namespace
         //--- Delay -----------------------------------------------------------------
         m[NodeType::Delay] = {
             fp ("Slapback", "Rockabilly, country, 50s: one quick repeat", { { "mode", 1 }, { "time", 110 }, { "feedback", 5 }, { "mix", 35 }, { "lowcut", 150 }, { "highcut", 4500 }, { "mod", 10 } }),
-            fp ("Dotted eighth (120 BPM)", "The Edge: 375 ms, three or four repeats", { { "mode", 0 }, { "time", 375 }, { "feedback", 40 }, { "mix", 35 }, { "lowcut", 200 }, { "highcut", 6000 }, { "mod", 5 } }),
-            fp ("Quarter note (120 BPM)", "Rhythmic repeats in time", { { "mode", 0 }, { "time", 500 }, { "feedback", 35 }, { "mix", 30 }, { "lowcut", 150 }, { "highcut", 6000 } }),
+            fp ("Dotted eighth", "Three or four repeats, dotted: the stadium guitar", { { "mode", 0 }, { "time", 375 }, { "feedback", 40 }, { "mix", 35 }, { "lowcut", 200 }, { "highcut", 6000 }, { "mod", 5 } }),
+            fp ("Quarter note", "Rhythmic repeats in time", { { "mode", 0 }, { "time", 500 }, { "feedback", 35 }, { "mix", 30 }, { "lowcut", 150 }, { "highcut", 6000 } }),
             fp ("Soaring lead", "Long, warm tape echo behind solos", { { "mode", 1 }, { "time", 480 }, { "feedback", 45 }, { "mix", 30 }, { "lowcut", 150 }, { "highcut", 3500 }, { "mod", 25 } }),
             fp ("Multihead", "Dark, wobbly tape with long tails", { { "mode", 1 }, { "time", 330 }, { "feedback", 60 }, { "mix", 35 }, { "lowcut", 200 }, { "highcut", 2800 }, { "mod", 40 } }),
             fp ("Ambient wash", "Long ping-pong, ducked under your playing", { { "mode", 2 }, { "time", 700 }, { "feedback", 70 }, { "mix", 45 }, { "lowcut", 300 }, { "highcut", 4000 }, { "mod", 30 }, { "duck", 50 } }),
@@ -596,9 +622,23 @@ namespace
     }
 }
 
+/** The delay's presets keep the song's time (the very short ones, which are a colour and not a rhythm, stay in ms). */
+static std::map<NodeType, std::vector<FactoryPreset>> inTime (std::map<NodeType, std::vector<FactoryPreset>> m)
+{
+    for (auto& p : m[NodeType::Delay])
+        for (size_t i = 0; i < p.values.size(); ++i)
+            if (p.values[i].first == "time")
+            {
+                const float ms = p.values[i].second;
+                if (ms < 140.0f) p.values.push_back ({ "sync", 1.0f }); else p.values.push_back ({ "note", (float) nearestEchoNote (ms) });
+                break;
+            }
+    return m;
+}
+
 const std::vector<FactoryPreset>& factoryPresets (NodeType t)
 {
-    static const auto all = named (build());
+    static const auto all = named (inTime (build()));
     static const std::vector<FactoryPreset> none;
     const auto it = all.find (t);
     return it != all.end() ? it->second : none;

@@ -146,8 +146,10 @@ public:
     }
     void mouseUp (const juce::MouseEvent& e) override { if (! e.mods.isPopupMenu() && end) end(); repaint(); }
     void mouseDoubleClick (const juce::MouseEvent&) override { if (begin) begin(); if (reset) reset(); if (end) end(); repaint(); }
-    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
     {
+        // in a list that scrolls, the wheel scrolls it (Ctrl: turns the knob)
+        if (! e.mods.isCommandDown() && findParentComponentOfClass<juce::Viewport>() != nullptr) { Component::mouseWheelMove (e, w); return; }
         if (! setP || ! getP) return;
         if (begin) begin();
         setP (juce::jlimit (0.0f, 1.0f, getP() + (w.deltaY != 0.0f ? w.deltaY : w.deltaX) * 0.08f));
@@ -460,7 +462,8 @@ int EffectPanel::heightFor (int width) const
     {
         // a narrow panel with many controls wraps them onto more lines: tall enough for its deck at this width
         // and a display above it (the deck sits beside the 86-wide meters, inside an 18 / 14 margin)
-        const int need = 1 + 44 + 14 + 120 + 10 + deckHeightFor (width - 2 - 86 - 36) + 14 + 1;
+        // (steps are drawn on, so they get more room)
+        const int need = 1 + 44 + 14 + (block.getVisual() == Visual::Steps ? 200 : 120) + 10 + deckHeightFor (width - 2 - 86 - 36) + 14 + 1;
         return juce::jmax (preferredHeight(), need);
     }
     // the header, the meters' strip, then the deck's rows (as many as its controls need at this width)

@@ -1093,15 +1093,31 @@ DelayBlock::DelayBlock()
         P ("highcut", "High Cut", 1000.0f, 20000.0f, 7000.0f, "Hz").mid (5000.0f).rand (2500.0f, 9000.0f),
         P ("mod", "Modulation", 0.0f, 100.0f, 15.0f, "%").rand (0.0f, 40.0f),
         P ("duck", "Ducking", 0.0f, 100.0f, 0.0f, "%").rand (0.0f, 50.0f),
-        P ("spread", "Spread", 0.0f, 100.0f, 50.0f, "%").rand (20.0f, 100.0f) })
+        P ("spread", "Spread", 0.0f, 100.0f, 50.0f, "%").rand (20.0f, 100.0f),
+        Choice ("sync", "Time in", { "Notes", "Milliseconds" }, 0).fixed(),
+        Choice ("note", "Time", echoNotes(), 8) })
 {
+}
+
+void DelayBlock::fromState (const juce::ValueTree& v)
+{
+    Block::fromState (v);
+    if (! v.hasProperty ("p_sync")) set (pSync, 1.0f);
+}
+
+double DelayBlock::seconds() const noexcept
+{
+    if (getChoice (pSync) != 0) return get (pTime) * 0.001;
+    double t = echoNoteBeats (getChoice (pNote)) * 60.0 / juce::jmax (20.0, bpmNow.load());
+    while (t > 4.2) t *= 0.5;     // too long for the line: half the note, still in time
+    return t;
 }
 
 void DelayBlock::getTaps (std::vector<DelayTap>& taps) const
 {
     taps.clear();
     const int mode = getChoice (pMode);
-    const float t = get (pTime) * 0.001f, fb = juce::jmin (0.98f, get (pFeedback) * 0.01f);
+    const float t = (float) seconds(), fb = juce::jmin (0.98f, get (pFeedback) * 0.01f);
     const float mix = juce::jmin (1.0f, get (pMix) * 0.02f);
     const float ratio = 1.0f - get (pSpread) * 0.005f;
     float g = mix;
@@ -1116,11 +1132,11 @@ void DelayBlock::getTaps (std::vector<DelayTap>& taps) const
 
 void DelayBlock::prepareImpl (double sr, int)
 {
-    for (auto& d : buf) d.prepare ((int) (sr * 2.2));
+    for (auto& d : buf) d.prepare ((int) (sr * 4.4));
     for (auto* f : { &hp[0], &lp[0] }) f->reset();
     watch.invalidate();
     timeSmooth.setTime (sr, 120.0);
-    timeSmooth.reset ((float) (get (pTime) * 0.001 * sr));
+    timeSmooth.reset ((float) (seconds() * sr));
     duckDet.set (sr, 5.0, 250.0);
     wow.setRate (sr, 0.55); flutter.setRate (sr, 6.3);
 }
@@ -1129,7 +1145,7 @@ std::vector<int> DelayBlock::panelOrder() const
 {
     // Spread only means something with two different sides: Ping-Pong (how wide) and Dual (how far apart)
     const int mode = getChoice (pMode);
-    std::vector<int> o { pMode, pTime, pFeedback, pMix, pLowCut, pHighCut, pMod, pDuck };
+    std::vector<int> o { pMode, pSync, getChoice (pSync) == 0 ? (int) pNote : (int) pTime, pFeedback, pMix, pLowCut, pHighCut, pMod, pDuck };
     if (mode >= 2) o.push_back (pSpread);
     return modelPanel (o);
 }
@@ -1143,7 +1159,8 @@ void DelayBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
     }
     const int mode = getChoice (pMode);
     const float sr = (float) sampleRate;
-    const float target = get (pTime) * 0.001f * sr;
+    if (RigIo::bpm > 1.0) bpmNow = RigIo::bpm;
+    const float target = (float) seconds() * sr;
     const float fb = juce::jmin (0.98f, get (pFeedback) * 0.01f);
     float dg, wg;
     mixGains (get (pMix) * 0.01f, dg, wg);

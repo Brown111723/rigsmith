@@ -840,6 +840,20 @@ void Block::fromState (const juce::ValueTree& v)
     calibrated.store ((int) v.getProperty ("cal", 0) != 0);   // saved before 0.13: the level it was saved with
 }
 
+namespace
+{
+const char* const echoNames[] { "1/64", "1/32T", "1/32", "1/16T", "1/32D", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4", "1/2T", "1/4D", "1/2", "1/2D", "1 bar" };
+constexpr double echoLengths[] { 1.0 / 16.0, 1.0 / 12.0, 0.125, 1.0 / 6.0, 0.1875, 0.25, 1.0 / 3.0, 0.375, 0.5, 2.0 / 3.0, 0.75, 1.0, 4.0 / 3.0, 1.5, 2.0, 3.0, 4.0 };
+}
+const juce::StringArray& echoNotes() { static const juce::StringArray n = [] { juce::StringArray a; for (auto* s : echoNames) a.add (s); return a; }(); return n; }
+double echoNoteBeats (int i) noexcept { return echoLengths[juce::jlimit (0, (int) std::size (echoLengths) - 1, i)]; }
+int nearestEchoNote (double ms, double bpm) noexcept
+{
+    int best = 0; double off = 1.0e9;
+    for (int i = 0; i < (int) std::size (echoLengths); ++i) if (const double d = std::abs (std::log (juce::jmax (1.0, ms) / (echoLengths[i] * 60000.0 / bpm))); d < off) { off = d; best = i; }
+    return best;
+}
+
 //==============================================================================
 Split::Branch::Branch() : chain (std::make_unique<Chain>()) {}
 
@@ -967,6 +981,7 @@ juce::ValueTree Split::toState() const
         bt.setProperty ("level", b->level.load(), nullptr);
         bt.setProperty ("pan", b->pan.load(), nullptr);
         bt.setProperty ("mute", b->mute.load(), nullptr);
+        if (b->solo.load()) bt.setProperty ("solo", true, nullptr);
         bt.setProperty ("phase", b->phase.load(), nullptr);
         if (b->input.load() != 0) bt.setProperty ("input", b->input.load(), nullptr);
         if (b->output.load() != 0) bt.setProperty ("output", b->output.load(), nullptr);
@@ -1030,12 +1045,16 @@ void Split::processImpl (juce::AudioBuffer<float>& buffer, int n) noexcept
     const bool playing = inPeak > 0.003f;
     const double powerA = std::exp (-(double) n / (3.0 * getSampleRate()));
 
+    bool soloed = false;
+    for (auto& b : branches) soloed = soloed || b->solo.load();
+    auto silent = [soloed] (const Branch& b) { return b.mute.load() || (soloed && ! b.solo.load()); };
+
     float comp = 1.0f;
     if (m == SplitMode::Parallel && autoGainSum.load())
     {
         float total = 0;
         for (auto& b : branches)
-            if (! b->mute.load()) total += b->level.load();
+            if (! silent (*b)) total += b->level.load();
         if (total > 1.0f) comp = 1.0f / total;
     }
 
@@ -1143,7 +1162,7 @@ void Split::processImpl (juce::AudioBuffer<float>& buffer, int n) noexcept
 
         // --- level / pan / phase / mute
         const float g = compare ? (bi == heard ? matchG : 0.0f)
-                                : (b.mute.load() ? 0.0f : b.level.load() * comp * (b.phase.load() ? -1.0f : 1.0f));
+                                : (silent (b) ? 0.0f : b.level.load() * comp * (b.phase.load() ? -1.0f : 1.0f));
         const float p = b.pan.load();
         b.gainL.setTargetValue (g * juce::jmin (1.0f, 1.0f - p));
         b.gainR.setTargetValue (g * juce::jmin (1.0f, 1.0f + p));

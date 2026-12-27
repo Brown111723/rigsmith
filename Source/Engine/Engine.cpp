@@ -796,7 +796,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, 
             if (modOn && keyed)
                 mods.process (keyBuffer.data(), len, hostPpq >= 0.0 ? hostPpq + off * beatsPerSample : -1.0, &midi, off);
             RigIo::offset = off;
-            RigIo::bpm = mods.hostBpm.load();
+            RigIo::bpm = mods.hostBpm.load() > 0.0 ? mods.hostBpm.load() : (double) mods.bpm.load();   // no host: our own tempo
             RigIo::ppq = hostPpq >= 0.0 ? hostPpq : -1.0;
             ++buses.cycle;
             RigBuses::current = &buses;
@@ -1781,6 +1781,7 @@ std::unique_ptr<Node> Engine::buildNode (const juce::ValueTree& v)
             b->level = (float) bt.getProperty ("level", 0.5f);
             b->pan = (float) bt.getProperty ("pan", 0.0f);
             b->mute = (bool) bt.getProperty ("mute", false);
+            b->solo = (bool) bt.getProperty ("solo", false);
             b->phase = (bool) bt.getProperty ("phase", false);
             b->input = juce::jlimit (0, 12, (int) bt.getProperty ("input", 0));
             b->output = juce::jlimit (0, 6, (int) bt.getProperty ("output", 0));
@@ -2111,7 +2112,7 @@ std::unique_ptr<Chain> Engine::buildFactory (int index, juce::StringArray& scene
         auto chorus = std::make_unique<ChorusBlock>();
         chorus->set (ChorusBlock::pRate, 0.5f); chorus->set (ChorusBlock::pDepth, 25.0f); chorus->set (ChorusBlock::pMix, 30.0f);
         auto delay = std::make_unique<DelayBlock>();
-        delay->set (DelayBlock::pTime, 420.0f); delay->set (DelayBlock::pFeedback, 25.0f); delay->set (DelayBlock::pMix, 15.0f);
+        delay->set (DelayBlock::pTime, 420.0f); delay->set (DelayBlock::pSync, 1.0f); delay->set (DelayBlock::pFeedback, 25.0f); delay->set (DelayBlock::pMix, 15.0f);
         delay->set (DelayBlock::pMode, 2.0f); delay->set (DelayBlock::pSpread, 80.0f);
         auto room = std::make_unique<ReverbBlock>();
         room->set (ReverbBlock::pType, 1.0f); room->set (ReverbBlock::pDecay, 2.2f); room->set (ReverbBlock::pMix, 22.0f);
@@ -2149,7 +2150,7 @@ std::unique_ptr<Chain> Engine::buildFactory (int index, juce::StringArray& scene
         tune->set (PitchCorrectBlock::pSpeed, 35.0f); tune->set (PitchCorrectBlock::pHumanize, 35.0f);
         auto harmony = std::make_unique<HarmonizerBlock>();
         auto delay = std::make_unique<DelayBlock>();
-        delay->set (DelayBlock::pTime, 110.0f); delay->set (DelayBlock::pFeedback, 10.0f); delay->set (DelayBlock::pMix, 12.0f);
+        delay->set (DelayBlock::pTime, 110.0f); delay->set (DelayBlock::pSync, 1.0f); delay->set (DelayBlock::pFeedback, 10.0f); delay->set (DelayBlock::pMix, 12.0f);
         delay->set (DelayBlock::pHighCut, 4500.0f); delay->set (DelayBlock::pLowCut, 250.0f);
         auto verb = plate (20.0f);
         VocalChain v { harmony.get(), tune.get(), delay.get(), verb.get() };
@@ -2183,7 +2184,7 @@ std::unique_ptr<Chain> Engine::buildFactory (int index, juce::StringArray& scene
         auto drive = std::make_unique<OverdriveBlock>();
         drive->set (OverdriveBlock::pDrive, 4.0f); drive->set (OverdriveBlock::pLevel, 2.0f);
         auto gtrDelay = std::make_unique<DelayBlock>();
-        gtrDelay->set (DelayBlock::pTime, 380.0f); gtrDelay->set (DelayBlock::pFeedback, 28.0f); gtrDelay->set (DelayBlock::pMix, 18.0f);
+        gtrDelay->set (DelayBlock::pTime, 380.0f); gtrDelay->set (DelayBlock::pSync, 1.0f); gtrDelay->set (DelayBlock::pFeedback, 28.0f); gtrDelay->set (DelayBlock::pMix, 18.0f);
         auto* driveP = drive.get(); auto* gtrDelayP = gtrDelay.get();
         gtr->chain->nodes.push_back (std::move (gate));
         gtr->chain->nodes.push_back (std::move (drive));
@@ -2325,7 +2326,7 @@ std::unique_ptr<Chain> Engine::buildFactory (int index, juce::StringArray& scene
     chorus->set (ChorusBlock::pDepth, 35.0f);
     chorus->set (ChorusBlock::pMix, 35.0f);
     auto delay = std::make_unique<DelayBlock>();
-    delay->set (DelayBlock::pTime, 380.0f);
+    delay->set (DelayBlock::pTime, 380.0f); delay->set (DelayBlock::pSync, 1.0f);
     delay->set (DelayBlock::pFeedback, 28.0f);
     delay->set (DelayBlock::pMix, 18.0f);
     delay->set (DelayBlock::pHighCut, 5500.0f);

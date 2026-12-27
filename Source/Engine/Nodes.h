@@ -117,7 +117,7 @@ struct RigIo
     static inline thread_local float* const* outputs = nullptr;        // the extra outputs: [0] is "Out 3", [1] "Out 4"...
     static inline thread_local int numOutputs = 0;
     static inline thread_local int offset = 0;                         // where the current chunk starts
-    static inline thread_local double bpm = 0.0;                       // the host's tempo (0: unknown)
+    static inline thread_local double bpm = 0.0;                       // the host's tempo, else the rig's own (0: unknown)
     static inline thread_local double ppq = -1.0;                      // the host's position at the chunk's start (beats; -1: stopped)
 };
 
@@ -320,6 +320,12 @@ float pedalTrimDb (NodeType, int model, int voice);
 /** How a block's display draws what its knobs are doing. */
 enum class Visual { None, Spectrum, Response, Dynamics, Shaper, Lfo, Delay, Reverb, Envelope, Tuner, Gate, Modulator, Cab, Wavetable, Sample, Analyzer, Steps };
 
+/** Note lengths an echo can have, shortest first, and what each is in beats. */
+const juce::StringArray& echoNotes();
+double echoNoteBeats (int note) noexcept;
+/** The note nearest a time at a tempo. */
+int nearestEchoNote (double ms, double bpm = 120.0) noexcept;
+
 struct DelayTap { float timeSec, gain; float side; };   // side: -1 left, 0 centre, 1 right
 
 class Block : public Node
@@ -458,7 +464,7 @@ public:
         std::unique_ptr<Chain> chain;
         std::atomic<float> level { 1.0f };   // 0..1 (shown as %)
         std::atomic<float> pan { 0.0f };     // -1..1
-        std::atomic<bool> mute { false }, phase { false };
+        std::atomic<bool> mute { false }, phase { false }, solo { false };   // solo: only the paths that have it are heard
         std::atomic<int> input { 0 }, output { 0 };   // see pathInputNames / pathOutputNames
 
         // audio-thread state

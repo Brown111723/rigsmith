@@ -360,11 +360,15 @@ class DelayBlock : public Block
 public:
     DelayBlock();
     juce::String getName() const override { return "Delay"; }
-    juce::String getDetail() const override { return getSpecs()[pMode].choices[getChoice (pMode)] + "  " + formatValue (pTime); }
+    juce::String getDetail() const override { return getSpecs()[pMode].choices[getChoice (pMode)] + "  " + formatValue (getChoice (pSync) == 0 ? pNote : pTime); }
     Visual getVisual() const override { return Visual::Delay; }
     void getTaps (std::vector<DelayTap>&) const override;
     std::vector<int> panelOrder() const override;
-    enum { pMode, pTime, pFeedback, pMix, pLowCut, pHighCut, pMod, pDuck, pSpread };
+    enum { pMode, pTime, pFeedback, pMix, pLowCut, pHighCut, pMod, pDuck, pSpread, pSync, pNote };
+    /** A rig from before it had notes keeps its milliseconds. */
+    void fromState (const juce::ValueTree&) override;
+    /** The time between echoes now, in seconds. */
+    double seconds() const noexcept;
 protected:
     void prepareImpl (double, int) override;
     void processImpl (juce::AudioBuffer<float>&, int) noexcept override;
@@ -372,6 +376,7 @@ private:
     dsp::DelayBuffer buf[2];
     Biquad hp[2], lp[2];
     ChangeWatch watch;
+    std::atomic<double> bpmNow { 120.0 };
     dsp::OnePole timeSmooth;
     dsp::Follower duckDet;
     dsp::Lfo wow, flutter;

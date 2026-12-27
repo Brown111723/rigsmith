@@ -276,6 +276,34 @@ static void checkRhythm()
         CHECK (p.buses.playing.mode == 1 && p.buses.playing.tune < -11 && p.finite, "the master says how the layers are played");
     }
     {
+        // Motion's drawn steps: levels, length, repeats, five of them; following a rhythm; every filter and dirt sane
+        auto run = [] (MotionBlock& m, double seconds, bool tone, RigBuses* bus = nullptr)
+        {
+            std::vector<float> y; juce::int64 t = 0; RigIo::bpm = 120.0; RigIo::ppq = -1.0; RigBuses::current = bus; m.prepare (48000.0, 64);
+            for (int k = 0; k < (int) (seconds * 750.0); ++k)
+            {
+                juce::AudioBuffer<float> b (2, 64);
+                for (int i = 0; i < 64; ++i, ++t) { const float x = tone ? 0.5f * std::sin (0.06f * (float) t) : 0.5f * (float) (t % 6000) / 6000.0f; b.setSample (0, i, x); b.setSample (1, i, x); }
+                m.process (b, 64); y.insert (y.end(), b.getReadPointer (0), b.getReadPointer (0) + 64);
+            }
+            RigIo::bpm = 0; RigBuses::current = nullptr; return y;
+        };
+        auto lev = [] (const std::vector<float>& y, int step, int size = 6000) { double s = 0; for (int i = step * size + 1500; i < step * size + 4000; ++i) s += y[(size_t) i] * y[(size_t) i]; return std::sqrt (s / 2500.0) / 0.3535; };
+        MotionBlock m; m.set (MotionBlock::pSmooth, 0); m.set (MotionBlock::pSteps, 5);
+        const float want[] { 1, 0, 0.5f, 0, 0.8f }; for (int i = 0; i < 5; ++i) m.setLane (MotionBlock::Levels, i, want[i]);
+        const auto y = run (m, 1.5, true); bool right = true; for (int k = 0; k < 11; ++k) right = right && std::abs (lev (y, k) - want[k % 5]) < 0.06;
+        m.onChoiceChanged (MotionBlock::pPattern);
+        CHECK (right && m.get (MotionBlock::pOwn) < 0.5f, "Motion plays the steps you draw, five of them round and round, until you pick a pattern again");
+        MotionBlock q; q.set (MotionBlock::pDepth, 0); q.setLane (MotionBlock::Repeats, 0, 0.6f);     // 4x
+        const auto z = run (q, 0.25, false); bool again = true; for (int i = 100; i < 1300; ++i) again = again && std::abs (z[(size_t) i] - z[(size_t) (i + 1500)]) < 0.002f && std::abs (z[(size_t) i] - z[(size_t) (i + 4500)]) < 0.002f;
+        CHECK (again && std::abs (z[9000] - 0.25f) < 0.01f, "a step at 4x plays its first quarter four times; the next is itself");
+        RigBuses bus; bus.prepare (64); auto& p = bus.patterns[4]; p.set = true; p.rate = 3; p.steps = 2; p.level[0] = 1; p.level[1] = 0;
+        MotionBlock f; f.set (MotionBlock::pFollow, 5); f.set (MotionBlock::pSmooth, 0); const auto w = run (f, 1.0, true, &bus);
+        CHECK (lev (w, 0) > 0.9 && lev (w, 4) < 0.02 && lev (w, 2) > 0.9, "Motion keeps step with the master's rhythm");
+        juce::String wrong; for (int t = 0; t < 13; ++t) { MotionBlock a; a.set (MotionBlock::pFType, (float) t); a.set (MotionBlock::pFilter, 80); a.set (MotionBlock::pFRes, 95); a.set (MotionBlock::pFSrc, 3); for (int i = 0; i < 16; ++i) a.setLane (MotionBlock::Cutoffs, i, (float) (i % 5) / 4.0f); a.set (MotionBlock::pDirt, (float) (t % 8)); a.set (MotionBlock::pDirtAmt, 80); float pk = 0; bool fin = true; for (float x : run (a, 1.0, false)) { fin = fin && std::isfinite (x); pk = juce::jmax (pk, std::abs (x)); } if (! fin || pk > 5 || pk < 0.01f) wrong << t << ":" << pk << " "; }
+        CHECK (wrong.isEmpty(), "Motion's thirteen filters and eight dirts stay sane " + wrong);
+    }
+    {
         CloudBlock c; c.set (CloudBlock::pMix, 100); c.prepare (48000.0, 64); double in = 0, held = 0, gone = 0, junk = 0; bool finite = true;
         for (int k = 0; k < 9000; ++k)
         {
@@ -517,7 +545,11 @@ int main (int argc, char** argv)
         auto out = render (d, imp, 48000);
         int peakAt = 0; float pk = 0;
         for (int i = 100; i < 48000; ++i) if (std::abs (out[(size_t) i]) > pk) { pk = std::abs (out[(size_t) i]); peakAt = i; }
-        CHECK (std::abs (peakAt - 19200) < 8, "delay echo arrives at 400 ms");
+        CHECK (std::abs (peakAt - 12000) < 8, "a new delay is in notes: an eighth at 120 is 250 ms");
+        d.set (DelayBlock::pSync, 1.0f); out = render (d, imp, 48000); pk = 0;
+        for (int i = 100; i < 48000; ++i) if (std::abs (out[(size_t) i]) > pk) { pk = std::abs (out[(size_t) i]); peakAt = i; }
+        CHECK (std::abs (peakAt - 19200) < 8, "and in milliseconds when asked: 400 ms");
+        { auto old = d.toState(); old.removeProperty ("p_sync", nullptr); DelayBlock e2; e2.fromState (old); CHECK (e2.getChoice (DelayBlock::pSync) == 1, "a rig from before notes keeps its milliseconds"); }
 
         ReverbBlock rv;
         rv.set (ReverbBlock::pMix, 100.0f); rv.set (ReverbBlock::pDecay, 2.0f); rv.set (ReverbBlock::pPredelay, 0.0f); rv.set (ReverbBlock::pMod, 0.0f);
@@ -1037,11 +1069,11 @@ int main (int argc, char** argv)
         Engine e;
         e.prepare (48000.0, 256);
         auto* d = dynamic_cast<DelayBlock*> (e.insert (e.createNode (NodeType::Delay), e.getRoot(), -1));
-        d->set (DelayBlock::pTime, 333.0f);
+        d->set (DelayBlock::pTime, 333.0f); d->set (DelayBlock::pSync, 1.0f);
         d->set (DelayBlock::pMode, 2.0f);
         const auto id = d->id;
         CHECK (e.saveBlockPreset (*d, "Test Slapback"), "saves a block preset");
-        d->set (DelayBlock::pTime, 900.0f);
+        d->set (DelayBlock::pTime, 900.0f); d->set (DelayBlock::pSync, 1.0f);
         auto presets = e.getBlockPresets (*d);
         juce::File f;
         for (auto& p : presets) if (p.getFileNameWithoutExtension() == "Test Slapback") f = p;
@@ -2718,7 +2750,7 @@ int main (int argc, char** argv)
         auto echoes = [] (float spread, float lowcut, float& firstL, float& firstR, float& secondR)
         {
             DelayBlock d;
-            d.set (DelayBlock::pMode, 2.0f); d.set (DelayBlock::pTime, 100.0f); d.set (DelayBlock::pFeedback, 50.0f);
+            d.set (DelayBlock::pMode, 2.0f); d.set (DelayBlock::pTime, 100.0f); d.set (DelayBlock::pSync, 1.0f); d.set (DelayBlock::pFeedback, 50.0f);
             d.set (DelayBlock::pMix, 100.0f); d.set (DelayBlock::pMod, 0.0f); d.set (DelayBlock::pSpread, spread);
             d.set (DelayBlock::pLowCut, lowcut); d.set (DelayBlock::pHighCut, 20000.0f);
             d.prepare (48000.0, 256);

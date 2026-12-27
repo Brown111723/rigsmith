@@ -895,7 +895,8 @@ int auditKnobs (bool verbose)
                 const auto id = probe->getSpecs()[(size_t) k].id;
                 if ((t == NodeType::Gate && (id == "key" || id == "view" || id == "listen")) || (t == NodeType::Wah && id == "auto")) continue;
                 // Motion: the page only picks what's shown; Space's IR loads on a worker thread (its own tests hear it)
-                if (t == NodeType::Motion && (id == "page" || id.startsWith ("ir"))) continue;
+                if (t == NodeType::Delay && id == "sync") continue;       // (a preset's milliseconds can be exactly its note)
+                if (t == NodeType::Motion && (id == "page" || id.startsWith ("ir") || id == "presync" || id == "follow" || id == "d1ms" || id == "d2ms" || id == "own" || id == "ownpan" || id.startsWith ("dirt") || (id.startsWith ("s") && id.getLastCharacter() >= '0' && id.getLastCharacter() <= '9'))) continue;
                 const auto& sp = probe->getSpecs()[(size_t) k];
                 auto lo = s.values, hi = s.values;
                 if (sp.isChoice() || sp.toggle) { lo[(size_t) k] = 0; hi[(size_t) k] = sp.isChoice() ? (float) (sp.id == "key" ? 3 : sp.choices.size() - 1) : 1.0f; }
@@ -908,8 +909,9 @@ int auditKnobs (bool verbose)
                         for (auto id : { "low", "mid", "high" }) { const int g = probe->indexOf (id); if (g >= 0 && g != k) v[(size_t) g] = 6.0f; }
                     if (pedal != nullptr && k != PedalBlock::pMid) v[(size_t) PedalBlock::pMid] = juce::jmax (v[(size_t) PedalBlock::pMid], 8.0f);
                     if (t == NodeType::Reverb && id == "shift") { const int sh = probe->indexOf ("shimmer"); if (sh >= 0) v[(size_t) sh] = 60.0f; }
+                    if (t == NodeType::Delay) { const int sy = probe->indexOf ("sync"); if (id == "time") v[(size_t) sy] = 1.0f; else if (id != "sync") v[(size_t) sy] = 0.0f; }
                     if (t == NodeType::Motion)
-                        for (auto [mid, mv] : { std::pair<const char*, float> { "filter", 60.0f }, { "d1mix", 40.0f }, { "d2mix", 40.0f } })
+                        for (auto [mid, mv] : { std::pair<const char*, float> { "pattern", 5.0f }, { "filter", 60.0f }, { "d1mix", 40.0f }, { "d2mix", 40.0f } })
                             if (const int g = probe->indexOf (mid); g >= 0 && g != k) v[(size_t) g] = mv;
                     if (t == NodeType::Harmonizer && k != HarmonizerBlock::pVoice2) v[(size_t) HarmonizerBlock::pVoice2] = 2.0f;
                     if (t == NodeType::AcousticPre)

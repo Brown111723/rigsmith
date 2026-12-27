@@ -1,4 +1,5 @@
 #include "Motion.h"
+#include "Rhythm.h"
 
 namespace rig
 {
@@ -33,7 +34,9 @@ const MotionPattern motionPatterns[] {
     { "Half Time",      { 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, .5f, 0 } },
     { "Build",          { .2f, 0, .3f, 0, .4f, 0, .5f, .5f, .6f, .6f, .7f, .7f, .8f, .9f, 1, 1 } } };
 
-constexpr double rateBeats[] { 0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.5 };
+constexpr double rateBeats[] { 0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.5, 2.0 / 3.0, 1.0, 2.0, 4.0 };
+// its filters after the first four are the synths' (keys::filterTypes)
+constexpr int sharedFilter[] { 1, 10, 9, 13, 14, 15, 16, 17, 18 };
 const char* const echoTimes[] { "1/32", "1/16T", "1/16", "1/16D", "1/8T", "1/8", "1/8D", "1/4T", "1/4", "1/4D", "1/2", "1 bar" };
 constexpr double echoBeats[] { 0.125, 1.0 / 6.0, 0.25, 0.375, 1.0 / 3.0, 0.5, 0.75, 2.0 / 3.0, 1.0, 1.5, 2.0, 4.0 };
 
@@ -350,7 +353,7 @@ const juce::StringArray& MotionBlock::orderNames()
 
 const juce::StringArray& MotionBlock::pageNames()
 {
-    static const juce::StringArray n { "Rhythm", "Filter", "Echoes", "Space", "Finish" };
+    static const juce::StringArray n { "Rhythm", "Filter", "Dirt", "Echoes", "Space", "Finish" };
     return n;
 }
 
@@ -358,11 +361,11 @@ MotionBlock::MotionBlock()
     : Block (NodeType::Motion, [] {
         auto pat = P ("pattern", "Pattern", 0.0f, (float) patternNames().size() - 1.0f, 0.0f);
         pat.choices = patternNames();
-        auto rate = P ("rate", "Rate", 0.0f, 4.0f, 2.0f);
-        rate.choices = { "1/32", "1/16T", "1/16", "1/8T", "1/8" };
+        auto rate = P ("rate", "Step", 0.0f, 8.0f, 2.0f).rand (0.0f, 4.0f);
+        rate.choices = { "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/4T", "1/4", "1/2", "1 bar" };
         juce::StringArray et;
         for (auto* t : echoTimes) et.add (t);
-        return std::vector<ParamSpec> {
+        std::vector<ParamSpec> all {
             pat, rate,
             P ("depth", "Depth", 0.0f, 100.0f, 100.0f, "%").rand (50.0f, 100.0f),
             P ("smooth", "Smooth", 0.0f, 100.0f, 15.0f, "%").rand (0.0f, 60.0f),
@@ -372,10 +375,10 @@ MotionBlock::MotionBlock()
             P ("mix", "Mix", 0.0f, 100.0f, 100.0f, "%").fixed(),
             Choice ("page", "Page", pageNames(), 0).fixed(),
             P ("pump", "Pump", 0.0f, 100.0f, 0.0f, "%").rand (0.0f, 50.0f),
-            Choice ("ftype", "Filter", { "Low-pass", "Band-pass", "High-pass", "Comb" }, 0),
+            Choice ("ftype", "Filter", { "Low-pass", "Band-pass", "High-pass", "Comb", "Low-pass 24", "Ladder", "Peak", "Vowel A", "Vowel E", "Vowel I", "Vowel O", "Vowel U", "Phaser" }, 0),
             P ("fbase", "Closed At", 40.0f, 4000.0f, 300.0f, "Hz").mid (300.0f).rand (100.0f, 1200.0f),
             P ("fres", "Resonance", 0.0f, 100.0f, 20.0f, "%").rand (0.0f, 70.0f),
-            Choice ("fsrc", "Moved By", { "Pattern", "LFO", "Follower" }, 0),
+            Choice ("fsrc", "Moved By", { "Pattern", "LFO", "Follower", "Its own steps" }, 0),
             Choice ("d1time", "Echo A", et, 5),
             P ("d1fb", "Feedback A", 0.0f, 95.0f, 35.0f, "%").rand (10.0f, 70.0f),
             P ("d1mix", "Echo A Level", 0.0f, 100.0f, 0.0f, "%").rand (0.0f, 50.0f),
@@ -395,7 +398,24 @@ MotionBlock::MotionBlock()
             P ("high", "High", -12.0f, 12.0f, 0.0f, "dB").rand (-4.0f, 4.0f),
             P ("glue", "Glue", 0.0f, 100.0f, 0.0f, "%").rand (0.0f, 50.0f),
             P ("width", "Width", 0.0f, 200.0f, 100.0f, "%").rand (70.0f, 150.0f),
-            P ("out", "Output", -18.0f, 12.0f, 0.0f, "dB").fixed() };
+            P ("out", "Output", -18.0f, 12.0f, 0.0f, "dB").fixed(),
+            Toggle ("own", "Drawn steps", false).fixed(), Toggle ("ownpan", "Drawn pan", false).fixed(),
+            P ("steps", "Steps", 1.0f, 16.0f, 16.0f).dec (0).fixed(),
+            P ("len", "Length", 5.0f, 100.0f, 100.0f, "%").rand (40.0f, 100.0f),
+            P ("shape", "Shape", 0.0f, 100.0f, 0.0f, "%").rand (0.0f, 70.0f),
+            P ("chance", "Chance", 0.0f, 100.0f, 100.0f, "%").fixed(),
+            Choice ("follow", "In step with", { "Its own", "Layer 1", "Layer 2", "Layer 3", "Layer 4", "Master" }, 0).fixed(),
+            Choice ("dirt", "Dirt", Dirt::names(), 1),
+            P ("dirtamt", "Drive", 0.0f, 100.0f, 0.0f, "%").rand (0.0f, 45.0f),
+            P ("dirtfollow", "Hits with the steps", 0.0f, 100.0f, 70.0f, "%"),
+            Choice ("dsync", "Echoes in", { "Notes", "Milliseconds" }, 0).fixed(),
+            P ("d1ms", "Echo A", 10.0f, 2000.0f, 300.0f, "ms").mid (300.0f).fixed(),
+            P ("d2ms", "Echo B (ping-pong)", 10.0f, 2000.0f, 450.0f, "ms").mid (300.0f).fixed(),
+            Choice ("presync", "Pre-delay in", { "Milliseconds", "1/64", "1/32", "1/16", "1/8", "1/4" }, 0).fixed() };
+        auto lane = [&all] (const char* id, const char* name, float def) { for (int i = 1; i <= 16; ++i) all.push_back (P (id + juce::String (i), "Step " + juce::String (i) + " " + name, 0.0f, 1.0f, def).dec (2).fixed()); };
+        lane ("s", "level", 1.0f); lane ("sp", "pan", 0.5f); lane ("sc", "filter", 0.5f); lane ("sr", "repeats", 0.0f);
+        jassert ((int) all.size() == numParams);
+        return all;
     }()),
       shared (std::make_shared<Shared>())
 {
@@ -416,6 +436,56 @@ const float* MotionBlock::patternSteps() const noexcept
     return motionPatterns[juce::jlimit (0, (int) std::size (motionPatterns) - 1, getChoice (pPattern))].steps;
 }
 
+const juce::StringArray& MotionBlock::laneNames() { static const juce::StringArray n { "Level", "Pan", "Filter", "Repeat" }; return n; }
+
+float MotionBlock::laneValue (Lane lane, int step) const noexcept
+{
+    step &= 15;
+    switch (lane)
+    {
+        case Levels:  return get (pOwn) > 0.5f ? get (pS1 + step) : patternSteps()[step];
+        case Pans:    return get (pOwnPan) > 0.5f ? get (pP1 + step) : 0.5f + 0.5f * ((step / 2) % 2 == 0 ? -1.0f : 1.0f) * laneValue (Levels, step);
+        case Cutoffs: return get (pC1 + step);
+        default:      return get (pR1 + step);
+    }
+}
+
+void MotionBlock::setLane (Lane lane, int step, float v)
+{
+    step &= 15; v = juce::jlimit (0.0f, 1.0f, v);
+    if (lane == Levels && get (pOwn) < 0.5f) { for (int i = 0; i < 16; ++i) set (pS1 + i, patternSteps()[i]); set (pOwn, 1.0f); }
+    if (lane == Pans && get (pOwnPan) < 0.5f) { for (int i = 0; i < 16; ++i) set (pP1 + i, laneValue (Pans, i)); set (pOwnPan, 1.0f); }
+    if (lane == Pans && getBase (pPan) < 1.0f) set (pPan, 80.0f);
+    if (lane == Cutoffs && getChoice (pFSrc) != 3) { set (pFSrc, 3.0f); if (getBase (pFilter) < 1.0f) set (pFilter, 70.0f); }
+    if (lane == Repeats) v = std::round (v * 5.0f) / 5.0f;
+    set ((lane == Levels ? pS1 : lane == Pans ? pP1 : lane == Cutoffs ? pC1 : pR1) + step, v);
+}
+
+void MotionBlock::clearLane (Lane lane)
+{
+    if (lane == Levels) set (pOwn, 0.0f);
+    if (lane == Pans) set (pOwnPan, 0.0f);
+    if (lane == Cutoffs && getChoice (pFSrc) == 3) set (pFSrc, 0.0f);
+    if (lane == Repeats) for (int i = 0; i < 16; ++i) set (pR1 + i, 0.0f);
+}
+
+void MotionBlock::onChoiceChanged (int p) { if (p == pPattern) set (pOwn, 0.0f); Block::onChoiceChanged (p); }
+
+void MotionBlock::randomise (juce::Random& rng, float amount)
+{
+    Block::randomise (rng, amount);
+    if (amount < 0.999f) return;
+    // a known pattern, changed by hand here and there
+    set (pOwn, 0.0f); set (pOwnPan, 0.0f); clearLane (Repeats);
+    static const int counts[] { 16, 16, 16, 16, 12, 8, 14, 7, 6, 5, 11 };
+    set (pSteps, (float) counts[rng.nextInt ((int) std::size (counts))]);
+    if (rng.nextFloat() < 0.7f) for (int k = 2 + rng.nextInt (4); --k >= 0;) setLane (Levels, rng.nextInt (16), rng.nextFloat() < 0.4f ? 0.0f : 0.3f + 0.7f * rng.nextFloat());
+    if (get (pOwn) > 0.5f) set (pS1, juce::jmax (0.7f, getBase (pS1)));
+    if (getChoice (pFSrc) == 3) for (int i = 0; i < 16; ++i) set (pC1 + i, rng.nextFloat());
+    if (rng.nextFloat() < 0.35f) for (int k = 1 + rng.nextInt (3); --k >= 0;) set (pR1 + rng.nextInt (16), (float) (1 + rng.nextInt (4)) / 5.0f);
+    if (rng.nextFloat() < 0.6f) set (pDirtAmt, 0.0f);
+}
+
 juce::String MotionBlock::formatValue (int i, float v) const
 {
     return Block::formatValue (i, v);
@@ -423,29 +493,37 @@ juce::String MotionBlock::formatValue (int i, float v) const
 
 std::vector<int> MotionBlock::panelOrder() const
 {
+    const bool ms = getChoice (pDSync) == 1;
     switch (getChoice (pPage))
     {
         case 1:  return { pPage, pFilter, pFType, pFBase, pFRes, pFSrc };
-        case 2:  return { pPage, pD1Time, pD1Fb, pD1Mix, pD2Time, pD2Fb, pD2Mix, pDTone, pDRhythm };
-        case 3:  return { pPage, pIr, pIrSize, pIrPre, pIrTone, pIrRev, pIrMix };
-        case 4:  return { pPage, pOrder, pLow, pHigh, pGlue, pWidth, pOut };
-        default: return { pPage, pPattern, pRate, pDepth, pSmooth, pSwing, pPan, pPump, pMix };
+        case 2:  return { pPage, pDirt, pDirtAmt, pDirtFollow };
+        case 3:  return { pPage, pDSync, ms ? (int) pD1Ms : (int) pD1Time, pD1Fb, pD1Mix, ms ? (int) pD2Ms : (int) pD2Time, pD2Fb, pD2Mix, pDTone, pDRhythm };
+        case 4:  { std::vector<int> o { pPage, pIr, pIrSize, pPreSync }; if (getChoice (pPreSync) == 0) o.push_back (pIrPre); for (int i : { pIrTone, pIrRev, pIrMix }) o.push_back (i); return o; }
+        case 5:  return { pPage, pOrder, pLow, pHigh, pGlue, pWidth, pOut };
+        default: break;
     }
+    std::vector<int> o { pPage, pPattern, pRate, pSteps, pDepth, pLength, pShape, pSmooth, pSwing, pChance, pPan, pPump, pMix };
+    if (layersAround) o.insert (o.begin() + 3, pFollow);
+    return o;
 }
 
 void MotionBlock::prepareImpl (double sr, int maxBlock)
 {
     phase = 0.0; level = 1.0f; panNow = 0.0f; ic1[0] = ic1[1] = ic2[0] = ic2[1] = 0.0f;
-    for (auto* v : { &lev, &panT, &pump, &mover }) v->assign ((size_t) juce::jmax (1, maxBlock), 0.0f);
+    for (auto* v : { &lev, &panT, &pump, &mover, &rep, &begins }) v->assign ((size_t) juce::jmax (1, maxBlock), 0.0f);
     dry.setSize (2, juce::jmax (1, maxBlock));
     wet.setSize (2, juce::jmax (1, maxBlock));
+    more.clear(); dirtL.reset(); dirtR.reset();
+    for (auto& x : rec) x.assign ((size_t) (sr * 4.2), 0.0f);
+    recAt = 0; segLen = 1; reps = 1; lastStep = -1;
     dlen = (int) (sr * 6.5) + 4;
     for (int c = 0; c < 2; ++c)
     {
         dl[c].assign ((size_t) dlen, 0.0f);
         dr[c].assign ((size_t) dlen, 0.0f);
         comb[c].assign (8192, 0.0f);
-        preRing[c].assign (32768, 0.0f);
+        preRing[c].assign (131072, 0.0f);
         dLp[0][c] = dLp[1][c] = 0.0f;
     }
     dw = cw = preW = 0;
@@ -475,6 +553,39 @@ void MotionBlock::gate (float* l, float* r, int n) noexcept
     }
 }
 
+void MotionBlock::repeat (float* l, float* r, int n) noexcept
+{
+    // a step that repeats plays its first part again and again: 2x, 3x, 4x, 6x, 8x
+    const int room = (int) rec[0].size();
+    for (int i = 0; i < n; ++i)
+    {
+        if (begins[(size_t) i] > 0.0f) { recAt = 0; reps = (int) rep[(size_t) i]; segLen = juce::jlimit (32, room, (int) (begins[(size_t) i] / (float) juce::jmax (1, reps))); }
+        if (reps > 1)
+        {
+            if (recAt < segLen) { rec[0][(size_t) recAt] = l[i]; rec[1][(size_t) recAt] = r[i]; }
+            else
+            {
+                const int k = recAt % segLen, edge = juce::jmin (64, segLen / 4);
+                const float g = juce::jmin (1.0f, (float) k / (float) edge, (float) (segLen - 1 - k) / (float) edge);
+                l[i] = rec[0][(size_t) k] * g; r[i] = rec[1][(size_t) k] * g;
+            }
+        }
+        ++recAt;
+    }
+}
+
+void MotionBlock::dirty (float* l, float* r, int n) noexcept
+{
+    const float amt = get (pDirtAmt) * 0.01f, follow = get (pDirtFollow) * 0.01f; const int type = getChoice (pDirt);
+    if (amt < 0.001f) return;
+    for (int i = 0; i < n; ++i)
+    {
+        const float d = amt * (1.0f - follow * (1.0f - lev[(size_t) i])), wet = juce::jmin (1.0f, d * 6.0f);
+        l[i] += (0.8f * dirtL.process (type, l[i] * 1.5f, d, (float) sampleRate) - l[i]) * wet;
+        r[i] += (0.8f * dirtR.process (type, r[i] * 1.5f, d, (float) sampleRate) - r[i]) * wet;
+    }
+}
+
 void MotionBlock::filter (float* l, float* r, int n) noexcept
 {
     const float filt = get (pFilter) * 0.01f;
@@ -482,6 +593,17 @@ void MotionBlock::filter (float* l, float* r, int n) noexcept
     if (filt < 0.001f && type == 0) return;
     const float base = get (pFBase), res = get (pFRes) * 0.01f;
     const float k = 2.0f - 1.9f * res;   // damping: 2 (none) .. 0.1 (ringing)
+    if (type > 3)
+    {
+        const int kind = sharedFilter[juce::jlimit (0, (int) std::size (sharedFilter) - 1, type - 4)];
+        const bool vowel = kind >= 13 && kind <= 17;      // (a voice moves less, and round 1 kHz)
+        for (int s = 0; s < n; s += 16)
+        {
+            const float m = mover[(size_t) s] * filt + 1.0f - filt;
+            more.run (kind, vowel ? 1000.0f * std::pow (2.0f, 1.6f * (m - 0.5f)) : base * std::pow (2.0f, 6.0f * m), res, sampleRate, l + s, r + s, juce::jmin (16, n - s));
+        }
+        return;
+    }
     const int combLen = (int) comb[0].size();
     for (int i = 0; i < n; ++i)
     {
@@ -525,8 +647,10 @@ void MotionBlock::echoes (float* l, float* r, int n) noexcept
     const float m1 = get (pD1Mix) * 0.01f, m2 = get (pD2Mix) * 0.01f;
     if (m1 < 0.001f && m2 < 0.001f) { dw = (dw + n) % dlen; return; }
     const double spb = 60.0 / tempo() * sampleRate;
-    const float want[2] { (float) juce::jlimit (16.0, (double) dlen - 4.0, echoBeats[juce::jlimit (0, 11, getChoice (pD1Time))] * spb),
-                          (float) juce::jlimit (16.0, (double) dlen - 4.0, echoBeats[juce::jlimit (0, 11, getChoice (pD2Time))] * spb) };
+    const bool ms = getChoice (pDSync) == 1;
+    const double t1 = ms ? get (pD1Ms) * 0.001 * sampleRate : echoBeats[juce::jlimit (0, 11, getChoice (pD1Time))] * spb, t2 = ms ? get (pD2Ms) * 0.001 * sampleRate : echoBeats[juce::jlimit (0, 11, getChoice (pD2Time))] * spb;
+    const float want[2] { (float) juce::jlimit (16.0, (double) dlen - 4.0, t1),
+                          (float) juce::jlimit (16.0, (double) dlen - 4.0, t2) };
     const float fb[2] { get (pD1Fb) * 0.01f, get (pD2Fb) * 0.01f }, mx[2] { m1, m2 };
     const float tl = 1.0f - std::exp (-6.2831853f * get (pDTone) / (float) sampleRate);
     const float follow = get (pDRhythm) * 0.01f;
@@ -586,7 +710,7 @@ void MotionBlock::space (juce::AudioBuffer<float>& b, int n) noexcept
     s.conv.process (juce::dsp::ProcessContextReplacing<float> (blk));
     // the pre-delay: a ring after the convolution (moving it never rebuilds the IR)
     const int mask = (int) preRing[0].size() - 1;
-    const int pre = juce::jlimit (0, mask - 1, (int) (get (pIrPre) * 0.001f * (float) sampleRate));
+    const int pre = juce::jlimit (0, mask - 1, (int) (getChoice (pPreSync) == 0 ? get (pIrPre) * 0.001 * sampleRate : 60.0 / tempo() * sampleRate / (double) (32 >> getChoice (pPreSync))));
     const float g = mix * 1.4f;
     for (int c = 0; c < 2; ++c)
     {
@@ -641,11 +765,17 @@ void MotionBlock::finish (float* l, float* r, int n) noexcept
 void MotionBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
 {
     if (n > (int) lev.size()) n = (int) lev.size();
-    const auto& pat = motionPatterns[juce::jlimit (0, (int) std::size (motionPatterns) - 1, getChoice (pPattern))];
-    const double sb = rateBeats[juce::jlimit (0, 4, getChoice (pRate))];
+    // whose steps: its own, or a layer's or the master's rhythm (in Synsmith)
+    const RigBuses::Pattern* other = nullptr;
+    if (const int f = getChoice (pFollow); f > 0 && RigBuses::current != nullptr && RigBuses::current->patterns[(size_t) (f - 1)].set) other = &RigBuses::current->patterns[(size_t) (f - 1)];
+    float levels[16]; for (int k = 0; k < 16; ++k) levels[k] = other != nullptr ? other->level[k] : laneValue (Levels, k);
+    const int steps = other != nullptr ? juce::jlimit (1, 16, other->steps) : stepCount();
+    const double sb = other != nullptr ? rhythmBeats (other->rate) : rateBeats[juce::jlimit (0, 8, getChoice (pRate))];
+    const float chance = other != nullptr ? other->chance : get (pChance) * 0.01f, len = get (pLength) * 0.01f, shape = get (pShape) * 0.01f;
+    const bool ownPan = get (pOwnPan) > 0.5f, plain = chance > 0.995f;
     const double bpm = tempo();
     const double stepsPerSample = 1.0 / (sb * 60.0 / bpm * sampleRate);
-    const float panAmt = get (pPan) * 0.01f, swing = get (pSwing) * 0.01f, smooth = get (pSmooth) * 0.01f;
+    const float panAmt = get (pPan) * 0.01f, swing = other != nullptr ? other->swing : get (pSwing) * 0.01f, smooth = get (pSmooth) * 0.01f;
     const float glide = 1.0f - std::exp (-1.0f / (float) ((0.0015 + 0.03 * smooth) * sampleRate));
     const int fsrc = getChoice (pFSrc);
     float dg, wg;
@@ -661,28 +791,48 @@ void MotionBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
     const auto* inR = b.getReadPointer (1);
     for (int i = 0; i < n; ++i, pos += stepsPerSample)
     {
-        const double p16 = std::fmod (pos, 16.0);
-        int step = (int) p16;
-        double frac = p16 - step;
-        if (step % 2 == 1 && frac < swing * 0.5) { step -= 1; frac += 1.0; }   // swing: every second step starts late
-        const float target = pat.steps[step & 15];
-        const float gateLen = 0.92f - 0.5f * smooth;
-        const float want = frac < gateLen ? target : target * (float) (1.0 - (frac - gateLen) / (1.0 - gateLen + 1.0e-6));
+        auto step = (juce::int64) std::floor (pos);
+        double frac = pos - (double) step;
+        if (swing > 0.001f)
+        {
+            // swing: every second step starts late, and the one before it is as much longer
+            const double late = swing * 0.5;
+            if ((step & 1) == 0) frac /= 1.0 + late;
+            else if (frac < late) { step -= 1; frac = (frac + 1.0) / (1.0 + late); }
+            else frac = (frac - late) / (1.0 - late);
+        }
+        const int at = (int) (((step % steps) + steps) % steps);
+        float target = levels[at];
+        if (! plain)
+        {
+            // the quieter a step the sooner it is left out, and the same ones each time the song passes
+            auto h = (juce::uint32) step * 2654435761u + 977u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+            if ((float) (h & 0xffff) / 65535.0f > chance + (1.0f - chance) * 0.5f * target * target * target) target = 0.0f;
+        }
+        begins[(size_t) i] = 0.0f;
+        if (step != lastStep) { lastStep = step; rep[(size_t) i] = (float) repeatsOf (get (pR1 + at)); begins[(size_t) i] = (float) (1.0 / stepsPerSample); }
+        const float gateLen = juce::jmax (0.02f, (0.92f - 0.5f * smooth) * len);
+        if (shape > 0.001f) { const float u = juce::jlimit (0.0f, 1.0f, 1.0f - (float) frac / gateLen); target *= 1.0f - shape + shape * u * u; }
+        const float want = frac < gateLen ? target : len > 0.995f ? target * (float) juce::jmax (0.0, 1.0 - (frac - gateLen) / (1.0 - gateLen + 1.0e-6)) : 0.0f;
         level += (want - level) * glide;
         lev[(size_t) i] = level;
-        panT[(size_t) i] = panAmt * ((step / 2) % 2 == 0 ? -1.0f : 1.0f) * target;
+        panT[(size_t) i] = panAmt * (ownPan ? get (pP1 + at) * 2.0f - 1.0f : ((at / 2) % 2 == 0 ? -1.0f : 1.0f) * target);
         pump[(size_t) i] = target > 0.5f ? std::exp (-4.0f * (float) frac) : 0.0f;
         follower += follow * (juce::jmax (std::abs (inL[i]), std::abs (inR[i])) - follower);
+        if (fsrc == 3) cutNow += (get (pC1 + at) - cutNow) * glide;
         mover[(size_t) i] = fsrc == 0 ? level
+                          : fsrc == 3 ? cutNow
                           : fsrc == 1 ? 0.5f + 0.5f * (float) std::sin (6.283185307 * pos / 4.0)    // a cycle every four steps
                           : juce::jlimit (0.0f, 1.0f, follower * 2.5f);
     }
-    if (RigIo::ppq < 0.0) phase = std::fmod (pos, 16.0);
-    playPos = std::fmod (pos, 16.0);
+    if (RigIo::ppq < 0.0) phase = std::fmod (pos, 720720.0);     // (a whole number of any pattern, 1 to 16 steps)
+    playPos = std::fmod (pos, (double) steps);
 
     for (int c = 0; c < 2; ++c) dry.copyFrom (c, 0, b, c, 0, n);
     auto* l = b.getWritePointer (0);
     auto* r = b.getWritePointer (1);
+    repeat (l, r, n);
+    dirty (l, r, n);
     for (int mod : orders[juce::jlimit (0, (int) std::size (orders) - 1, getChoice (pOrder))])
     {
         switch (mod)

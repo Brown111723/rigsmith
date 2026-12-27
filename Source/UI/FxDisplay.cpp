@@ -627,51 +627,111 @@ void FxDisplay::drawGate (juce::Graphics& g)
     if (gb->getLatency() > 0) badge ("LOOKAHEAD", muted);
 }
 
+juce::Rectangle<float> FxDisplay::stepsArea() const { return plot().withTrimmedTop (20.0f); }
+juce::Rectangle<float> FxDisplay::laneTab (int i) const { const auto p = plot(); const float w = 52.0f; return { p.getRight() - w * (float) (MotionBlock::numLanes - i), p.getY() - 2.0f, w - 3.0f, 17.0f }; }
+
 void FxDisplay::drawSteps (juce::Graphics& g)
 {
-    // Motion: its sixteen steps as bars, the one playing lit; badges for the modules that are on
+    // Motion: its steps, a lane at a time (draw on them), the one playing lit; badges for the modules that are on
     auto* m = dynamic_cast<MotionBlock*> (&block);
     if (m == nullptr) return;
-    auto p = plot();
-    const float* st = m->patternSteps();
-    const double pos = m->playPosition();
-    const int now = juce::jlimit (0, 15, (int) pos);
-    const float depth = m->get (MotionBlock::pDepth) * 0.01f;
-    const float w = p.getWidth() / 16.0f;
+    static const juce::Colour lanes[] { juce::Colour (0xffF2A541), juce::Colour (0xff5AA9E6), juce::Colour (0xff3DDC97), juce::Colour (0xffFF6B8A) };
+    const auto lane = (MotionBlock::Lane) juce::jlimit (0, (int) MotionBlock::numLanes - 1, motionLane);
+    const auto c = lane == 0 ? colour : lanes[lane];
+    const auto a = stepsArea();
+    const int steps = m->stepCount(), now = (int) m->playPosition();
+    const float depth = m->get (MotionBlock::pDepth) * 0.01f, w = a.getWidth() / 16.0f;
+    const bool following = MotionBlock::layersAround && m->getChoice (MotionBlock::pFollow) > 0;
+    const bool idle = (lane == MotionBlock::Cutoffs && (m->getChoice (MotionBlock::pFSrc) != 3 || m->get (MotionBlock::pFilter) < 1.0f)) || (lane == MotionBlock::Pans && m->get (MotionBlock::pPan) < 1.0f);
     for (int k = 0; k < 16; ++k)
     {
-        auto cell = juce::Rectangle<float> (p.getX() + k * w, p.getY() + 16.0f, w, p.getHeight() - 16.0f).reduced (2.0f, 0.0f);
-        g.setColour (juce::Colour (0xff1c1d22));
+        const bool in = k < steps, lit = k == now && in;
+        const auto cell = juce::Rectangle<float> (a.getX() + (float) k * w, a.getY(), w, a.getHeight()).reduced (2.0f, 0.0f);
+        g.setColour (juce::Colour (0xff1c1d22).brighter ((k / 4) % 2 == 0 ? 0.05f : 0.0f).withAlpha (in ? 1.0f : 0.4f));
         g.fillRoundedRectangle (cell, 2.0f);
-        const float lv = 1.0f - depth * (1.0f - st[k]);
-        auto bar = cell.withTrimmedTop (cell.getHeight() * (1.0f - lv));
-        const bool lit = k == now;
-        g.setColour (colour.withAlpha (lit ? 1.0f : (k % 4 == 0 ? 0.62f : 0.42f)));
-        g.fillRoundedRectangle (bar, 2.0f);
-        if (lit) { g.setColour (colour.withAlpha (0.25f)); g.fillRoundedRectangle (cell.expanded (1.5f, 0.0f), 3.0f); }
+        if (lit) { g.setColour (c.withAlpha (0.16f)); g.fillRoundedRectangle (cell, 2.0f); }
+        const float v = m->laneValue (lane, k), alpha = (in ? 1.0f : 0.25f) * (idle ? 0.4f : 1.0f);
+        g.setColour (c.withAlpha (alpha * (lit ? 1.0f : k % 4 == 0 ? 0.75f : 0.55f)));
+        if (lane == MotionBlock::Pans)
+        {
+            const float mid = cell.getCentreY(), y = cell.getY() + 2 + (cell.getHeight() - 4) * v;
+            g.fillRoundedRectangle (cell.withTop (juce::jmin (mid, y) - 1).withBottom (juce::jmax (mid, y) + 1), 2.0f);
+        }
+        else if (lane == MotionBlock::Repeats)
+        {
+            const int n = MotionBlock::repeatsOf (v);
+            const float gap = 2.0f, h = (cell.getHeight() - 16.0f - gap * (float) (n - 1)) / (float) n;
+            for (int q = 0; q < n && n > 1; ++q) g.fillRoundedRectangle (cell.withY (cell.getY() + 2.0f + (float) q * (h + gap)).withHeight (juce::jmax (1.5f, h)), 1.5f);
+            g.setColour ((n > 1 ? text : dim).withAlpha (in ? 1.0f : 0.3f)); g.setFont (mono (9.5f));
+            g.drawText (juce::String (n) + "x", cell.withTop (cell.getBottom() - 13.0f), juce::Justification::centred, false);
+        }
+        else
+        {
+            g.fillRoundedRectangle (cell.withTop (cell.getBottom() - juce::jmax (2.0f, cell.getHeight() * v)), 2.0f);
+            // how far down the gate really goes
+            if (lane == MotionBlock::Levels && depth < 0.99f && v < 0.99f) { const float real = 1.0f - depth * (1.0f - v); g.setColour (c.withAlpha (alpha * 0.22f)); g.fillRoundedRectangle (cell.withTop (cell.getBottom() - cell.getHeight() * real), 2.0f); }
+        }
     }
     // the playhead
-    const float x = p.getX() + (float) (pos / 16.0) * p.getWidth();
     g.setColour (text.withAlpha (0.7f));
-    g.drawVerticalLine ((int) x, p.getY() + 16.0f, p.getBottom());
+    g.drawVerticalLine ((int) (a.getX() + (float) m->playPosition() * w), a.getY(), a.getBottom());
+    for (int i = 0; i < MotionBlock::numLanes; ++i)
+    {
+        const auto t = laneTab (i); const auto lc = i == 0 ? colour : lanes[i];
+        if (i == motionLane) { g.setColour (lc.withAlpha (0.22f)); g.fillRoundedRectangle (t, 4.0f); }
+        g.setColour (i == motionLane ? lc : muted); g.setFont (font (10.0f, true)); g.drawText (MotionBlock::laneNames()[i], t, juce::Justification::centred, false);
+    }
     // what else is on
-    auto badges = p.toNearestInt().removeFromTop (14);
-    auto badge = [&] (const juce::String& t, juce::Colour c)
+    auto badges = plot().toNearestInt().removeFromTop (14).withRight ((int) laneTab (0).getX() - 6);
+    auto badge = [&] (const juce::String& t, juce::Colour bc)
     {
         const int bw = juce::GlyphArrangement::getStringWidthInt (font (9.0f, true), t) + 10;
+        if (bw > badges.getWidth()) return;
         auto r = badges.removeFromLeft (bw).toFloat();
         badges.removeFromLeft (4);
-        g.setColour (c.withAlpha (0.18f));
+        g.setColour (bc.withAlpha (0.18f));
         g.fillRoundedRectangle (r, 3.0f);
-        g.setColour (c);
+        g.setColour (bc);
         g.setFont (font (9.0f, true));
         g.drawText (t, r, juce::Justification::centred);
     };
-    badge (m->formatValue (MotionBlock::pPattern, m->get (MotionBlock::pPattern)).toUpperCase(), colour);
+    badge ((following ? "IN STEP: " + m->formatValue (MotionBlock::pFollow, m->get (MotionBlock::pFollow)) : m->get (MotionBlock::pOwn) > 0.5f ? juce::String ("DRAWN") : m->formatValue (MotionBlock::pPattern, m->get (MotionBlock::pPattern))).toUpperCase(), colour);
     if (m->get (MotionBlock::pFilter) > 0.5f || m->getChoice (MotionBlock::pFType) != 0) badge ("FILTER", juce::Colour (0xff3DDC97));
+    if (m->get (MotionBlock::pDirtAmt) > 0.5f) badge ("DIRT", juce::Colour (0xffFF6B8A));
     if (m->get (MotionBlock::pD1Mix) > 0.5f || m->get (MotionBlock::pD2Mix) > 0.5f) badge ("ECHOES", juce::Colour (0xff5AA9E6));
-    if (m->get (MotionBlock::pIrMix) > 0.5f) badge ("SPACE: " + MotionBlock::irNames()[m->getChoice (MotionBlock::pIr)].toUpperCase(), juce::Colour (0xffA897FF));
+    if (m->get (MotionBlock::pIrMix) > 0.5f) badge ("SPACE", juce::Colour (0xffA897FF));
     if (m->get (MotionBlock::pPump) > 0.5f) badge ("PUMP", juce::Colour (0xffF2A541));
+}
+
+void FxDisplay::stepsMenu()
+{
+    auto* m = dynamic_cast<MotionBlock*> (&block); if (m == nullptr) return;
+    juce::PopupMenu menu; const auto lane = (MotionBlock::Lane) motionLane;
+    auto change = [safe = juce::Component::SafePointer<FxDisplay> (this), lane] (std::function<void (MotionBlock&, std::array<float, 16>&, int)> f)
+    {
+        return [safe, lane, f]
+        {
+            if (safe == nullptr) return;
+            auto* b = dynamic_cast<MotionBlock*> (&safe->block); if (b == nullptr) return;
+            if (safe->engine != nullptr) safe->engine->checkpoint();
+            std::array<float, 16> v; for (int i = 0; i < 16; ++i) v[(size_t) i] = b->laneValue (lane, i);
+            f (*b, v, b->stepCount());
+            for (int i = 0; i < 16; ++i) b->setLane (lane, i, v[(size_t) i]);
+            if (safe->onEdited) safe->onEdited();
+            safe->repaint();
+        };
+    };
+    using V = std::array<float, 16>;
+    menu.addSectionHeader (MotionBlock::laneNames()[lane] + " steps");
+    menu.addItem ("One step later", change ([] (MotionBlock&, V& v, int n) { std::rotate (v.begin(), v.begin() + n - 1, v.begin() + n); }));
+    menu.addItem ("One step sooner", change ([] (MotionBlock&, V& v, int n) { std::rotate (v.begin(), v.begin() + 1, v.begin() + n); }));
+    menu.addItem ("Backwards", change ([] (MotionBlock&, V& v, int n) { std::reverse (v.begin(), v.begin() + n); }));
+    menu.addItem ("Upside down", change ([] (MotionBlock&, V& v, int) { for (auto& x : v) x = 1.0f - x; }));
+    menu.addItem ("Shuffle", change ([] (MotionBlock&, V& v, int n) { juce::Random r; for (int i = n; --i > 0;) std::swap (v[(size_t) i], v[(size_t) r.nextInt (i + 1)]); }));
+    menu.addItem ("Throw the dice on these", change ([] (MotionBlock&, V& v, int) { juce::Random r; for (auto& x : v) x = r.nextFloat() < 0.3f ? 0.0f : r.nextFloat(); }));
+    menu.addSeparator();
+    menu.addItem (lane == MotionBlock::Levels ? "Back to the pattern" : "Clear", [safe = juce::Component::SafePointer<FxDisplay> (this), lane] { if (safe == nullptr) return; if (auto* b = dynamic_cast<MotionBlock*> (&safe->block)) { if (safe->engine != nullptr) safe->engine->checkpoint(); b->clearLane (lane); if (safe->onEdited) safe->onEdited(); safe->repaint(); } });
+    menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition());
 }
 
 void FxDisplay::paint (juce::Graphics& g)
@@ -1027,6 +1087,12 @@ void FxDisplay::drawCab (juce::Graphics& g)
 
 void FxDisplay::mouseMove (const juce::MouseEvent& e)
 {
+    if (visual == Visual::Steps)
+    {
+        bool tab = false; for (int i = 0; i < MotionBlock::numLanes; ++i) tab = tab || laneTab (i).contains (e.position);
+        setMouseCursor (tab ? juce::MouseCursor::PointingHandCursor : stepsArea().contains (e.position) ? juce::MouseCursor::CrosshairCursor : juce::MouseCursor::NormalCursor);
+        return;
+    }
     if (visual == Visual::Cab)
     {
         setMouseCursor (cabArea().contains (e.position) ? juce::MouseCursor::CrosshairCursor : juce::MouseCursor::NormalCursor);
@@ -1044,6 +1110,16 @@ void FxDisplay::mouseMove (const juce::MouseEvent& e)
 
 void FxDisplay::mouseDown (const juce::MouseEvent& e)
 {
+    if (visual == Visual::Steps)
+    {
+        for (int i = 0; i < MotionBlock::numLanes; ++i) if (laneTab (i).contains (e.position)) { motionLane = i; repaint(); return; }
+        if (! stepsArea().contains (e.position)) return;
+        if (e.mods.isPopupMenu()) { stepsMenu(); return; }
+        if (engine != nullptr) engine->checkpoint();
+        motionLast = -1; motionHeld = juce::jlimit (0, 15, (int) ((e.position.x - stepsArea().getX()) / (stepsArea().getWidth() / 16.0f)));
+        mouseDrag (e);
+        return;
+    }
     dragHandle = hitHandle (e.position);
     draggingThreshold = visual == Visual::Gate && std::abs (e.position.y - gateY (block.getBase (GateBlock::pThreshold))) < 10.0f;
     if (draggingThreshold) mouseDrag (e);
@@ -1053,6 +1129,23 @@ void FxDisplay::mouseDown (const juce::MouseEvent& e)
 
 void FxDisplay::mouseDrag (const juce::MouseEvent& e)
 {
+    if (visual == Visual::Steps)
+    {
+        auto* m = dynamic_cast<MotionBlock*> (&block); if (m == nullptr || motionHeld < 0) return;
+        const auto a = stepsArea(); const auto lane = (MotionBlock::Lane) motionLane;
+        float v = juce::jlimit (0.0f, 1.0f, (a.getBottom() - e.position.y) / a.getHeight());
+        if (lane == MotionBlock::Pans) { v = 1.0f - v; if (std::abs (v - 0.5f) < 0.05f) v = 0.5f; }
+        else if (v < 0.05f) v = 0.0f; else if (v > 0.96f) v = 1.0f;
+        const int c = juce::jlimit (0, 15, (int) ((e.position.x - a.getX()) / (a.getWidth() / 16.0f))), from = juce::jmin (c, motionHeld), to = juce::jmax (c, motionHeld);
+        if (motionLast < 0) motionLast = v;
+        // a quick stroke draws every step it crossed
+        for (int i = from; i <= to; ++i) m->setLane (lane, i, from == to ? v : motionLast + (v - motionLast) * (float) std::abs (i - motionHeld) / (float) (to - from));
+        motionHeld = c; motionLast = v;
+        highlight = "Step " + juce::String (c + 1) + "  " + (lane == MotionBlock::Repeats ? juce::String (MotionBlock::repeatsOf (v)) + "x" : lane == MotionBlock::Pans ? (v == 0.5f ? juce::String ("centre") : (v < 0.5f ? "left " : "right ") + juce::String (juce::roundToInt (std::abs (v - 0.5f) * 200.0f)) + "%") : juce::String (juce::roundToInt (v * 100.0f)) + "%");
+        if (onEdited) onEdited();
+        repaint();
+        return;
+    }
     if (draggingThreshold)
     {
         const auto p = plot();
@@ -1075,6 +1168,7 @@ void FxDisplay::mouseDrag (const juce::MouseEvent& e)
 
 void FxDisplay::mouseUp (const juce::MouseEvent&)
 {
+    if (motionHeld >= 0) { motionHeld = -1; highlight.clear(); repaint(); }
     if (dragHandle >= 0 || draggingThreshold || draggingMic) { highlight.clear(); repaint(); }
     draggingMic = false;
     dragHandle = -1;
@@ -1083,6 +1177,7 @@ void FxDisplay::mouseUp (const juce::MouseEvent&)
 
 void FxDisplay::mouseDoubleClick (const juce::MouseEvent& e)
 {
+    if (visual == Visual::Steps) return;
     const int h = hitHandle (e.position);
     if (h < 0) return;
     const auto hd = eqHandles()[(size_t) h];
