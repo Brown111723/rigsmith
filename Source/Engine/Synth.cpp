@@ -435,13 +435,7 @@ void NoteBlock::prepareImpl (double sr, int block)
     for (auto& v : voices)
     {
         v.amp.kill(); v.mod.kill(); v.note = -1;
-        for (auto& f : v.fl) f.reset();
-        for (auto& f : v.fl2) f.reset();
-        for (auto& fv : v.fv) for (auto& f : fv) f.reset();
-        for (auto& a : v.ap) a[0] = a[1] = 0.0f;
-        v.onePole[0] = v.onePole[1] = 0.0f;
-        for (auto& c : v.comb) c.assign (4096, 0.0f);
-        v.combAt = 0;
+        v.clear();
     }
     monoStack.clear();
     monoStack.reserve (128);
@@ -449,9 +443,9 @@ void NoteBlock::prepareImpl (double sr, int block)
 
 void NoteBlock::noteOn (int note, float vel) noexcept
 {
-    const int mode = getChoice (pMode);
+    const int mode = voiceMode();
     const int limit = juce::jlimit (1, maxVoices, juce::roundToInt (get (pVoices)));
-    const bool glide = get (pGlide) > 0.5f;
+    const bool glide = glideMs() > 0.5f;
     ++clock;
     if (mode != 0)
     {
@@ -504,7 +498,7 @@ void NoteBlock::noteOn (int note, float vel) noexcept
 
 void NoteBlock::noteOff (int note) noexcept
 {
-    const int mode = getChoice (pMode);
+    const int mode = voiceMode();
     auto release = [this] (Voice& v)
     {
         v.held = false;
@@ -526,7 +520,7 @@ void NoteBlock::noteOff (int note) noexcept
             // back to the note still held
             v.note = monoStack.back();
             v.target = v.note;
-            if (get (pGlide) <= 0.5f) v.pitch = v.target;
+            if (glideMs() <= 0.5f) v.pitch = v.target;
             if (mode == 1) { v.amp.start(); v.mod.start(); startVoice (v, false); }
             return;
         }
@@ -546,10 +540,12 @@ void NoteBlock::processImpl (juce::AudioBuffer<float>& buffer, int n) noexcept
             if (v.active() && ! v.held && ! v.sustained && v.amp.stage != keys::Env::Release) { v.amp.stop(); v.mod.stop(); }
     }
     const double sr = sampleRate;
-    for (auto& v : voices)
+    for (int i = 0; i < maxVoices; ++i)
     {
-        v.amp.set (sr, get (pAttack), get (pDecay), get (pSustain) * 0.01f, get (pRelease));
-        v.mod.set (sr, get (pModA), get (pModD), get (pModS) * 0.01f, get (pModR));
+        auto& v = voices[(size_t) i];
+        const float t = timeLean (i);
+        v.amp.set (sr, get (pAttack) * t, get (pDecay) * t, get (pSustain) * 0.01f, get (pRelease) * t);
+        v.mod.set (sr, get (pModA) * t, get (pModD) * t, get (pModS) * 0.01f, get (pModR) * t);
     }
     std::fill (mixL.begin(), mixL.begin() + n, 0.0f);
     std::fill (mixR.begin(), mixR.begin() + n, 0.0f);
@@ -564,10 +560,10 @@ void NoteBlock::processImpl (juce::AudioBuffer<float>& buffer, int n) noexcept
             const auto meta = *it;
             const int t = meta.samplePosition - off;
             if (t >= n) break;
-            if (t > pos) { render (mixL.data() + pos, mixR.data() + pos, t - pos); pos = t; }
+            if (t > pos) { stretch (pos, t - pos); pos = t; }
             const auto m = meta.getMessage();
-            if (m.isNoteOn()) noteOn (m.getNoteNumber(), m.getFloatVelocity());
-            else if (m.isNoteOff()) noteOff (m.getNoteNumber());
+            if (m.isNoteOn()) keyDown (m.getNoteNumber(), m.getFloatVelocity());
+            else if (m.isNoteOff()) keyUp (m.getNoteNumber());
             else if (m.isPitchWheel()) bend = (float) (m.getPitchWheelValue() - 8192) / 8192.0f * get (pBend);
             else if (m.isController())
             {
@@ -580,14 +576,17 @@ void NoteBlock::processImpl (juce::AudioBuffer<float>& buffer, int n) noexcept
                         for (auto& v : voices)
                             if (v.sustained) { v.sustained = false; v.amp.stop(); v.mod.stop(); }
                 }
-                else if (cc == 120) for (auto& v : voices) { v.amp.kill(); v.mod.kill(); v.held = false; }
-                else if (cc == 123) { monoStack.clear(); for (auto& v : voices) { v.held = false; v.sustained = false; v.amp.stop(); v.mod.stop(); } }
+                else if (cc == 120) { allUp(); for (auto& v : voices) { v.amp.kill(); v.mod.kill(); v.held = false; } }
+                else if (cc == 123) { allUp(); monoStack.clear(); for (auto& v : voices) { v.held = false; v.sustained = false; v.amp.stop(); v.mod.stop(); } }
             }
             else if (m.isAllNotesOff() || m.isAllSoundOff())
+            {
+                allUp();
                 for (auto& v : voices) { v.held = false; v.amp.stop(); v.mod.stop(); }
+            }
         }
     }
-    if (pos < n) render (mixL.data() + pos, mixR.data() + pos, n - pos);
+    if (pos < n) stretch (pos, n - pos);
 
     // the notes sound on top of whatever comes in (a layer before it, or nothing)
     output (buffer, n);
@@ -604,22 +603,100 @@ void NoteBlock::output (juce::AudioBuffer<float>& buffer, int n) noexcept
     if (buffer.getNumChannels() > 1) buffer.addFrom (1, 0, mixR.data(), n, g);
 }
 
+void keys::FilterState::clear()
+{
+    for (auto& f : fl) f.reset();
+    for (auto& f : fl2) f.reset();
+    for (auto& v : fv) for (auto& f : v) f.reset();
+    for (auto& a : ap) a[0] = a[1] = 0.0f;
+    onePole[0] = onePole[1] = 0.0f;
+    for (auto& c : comb) c.assign (4096, 0.0f);
+    combAt = 0;
+}
+
+void keys::FilterState::run (int type, float hz, float res, double sr, float* l, float* r, int m) noexcept
+{
+    if (type == 5) return;
+    // 0 LP12 1 LP24 2 Band 3 HP12 4 Notch 5 Off 6 LP6 7 HP24 8 Band24 9 Peak 10 Ladder 11 Comb+ 12 Comb- 13-17 Vowels 18 Phaser
+    const float k = 2.0f - 1.96f * res;                       // 1 / Q
+    const int mode = type == 2 || type == 8 ? 1 : type == 3 || type == 7 ? 2 : type == 4 ? 3 : 0;
+    const bool twoPole = type == 1 || type == 7 || type == 8;
+    const bool svfType = type <= 4 || type == 7 || type == 8 || type == 10;
+    // vowels: three formants (Hz) for a male voice; the cutoff shifts them (1 kHz = as written)
+    static const float vowels[5][3] { { 800, 1150, 2900 }, { 400, 1600, 2700 }, { 300, 2300, 3000 }, { 450, 800, 2830 }, { 325, 700, 2530 } };
+    hz = juce::jlimit (20.0f, (float) (sr * 0.45), hz);
+    const float gc = (float) std::tan (juce::MathConstants<double>::pi * hz / sr);
+    const float onePoleA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * hz / (float) sr);
+    const int combLen = juce::jlimit (2, 4095, (int) (sr / hz));
+    const float combFb = (type == 11 ? 1.0f : -1.0f) * res * 0.95f;
+    float gv[3] {};
+    if (type >= 13 && type <= 17)
+        for (int f = 0; f < 3; ++f)
+            gv[f] = (float) std::tan (juce::MathConstants<double>::pi * juce::jlimit (60.0, sr * 0.45, (double) vowels[type - 13][f] * hz / 1000.0) / sr);
+    const float apC = (gc - 1.0f) / (gc + 1.0f);
+    float* ch[2] { l, r };
+    const int start = combAt;
+    for (int c = 0; c < 2; ++c)
+    {
+        int at = start;
+        for (int i = 0; i < m; ++i)
+        {
+            float x = ch[c][i];
+            if (svfType)
+            {
+                if (type == 10)
+                {
+                    // ladder-ish: two resonant low passes, the second through a soft clip (squelch)
+                    x = fl[c].process (x, gc, k, 0);
+                    x = fl2[c].process (dsp::fastTanh (x * 1.5f) * 0.8f, gc, 2.0f - 1.2f * res, 0);
+                }
+                else
+                {
+                    x = fl[c].process (x, gc, k, mode);
+                    if (twoPole) x = fl2[c].process (x, gc, 1.41f, mode);
+                }
+            }
+            else if (type == 6) { onePole[c] += onePoleA * (x - onePole[c]); x = onePole[c]; }
+            else if (type == 9) x = x + res * 3.0f * fl[c].process (x, gc, 0.7f, 1);   // peak: a bell at the cutoff
+            else if (type == 11 || type == 12)
+            {
+                auto& line = comb[c];
+                if (line.size() < 4096) break;
+                const float d = line[(size_t) ((at - combLen + 4096) & 4095)];
+                line[(size_t) at] = x + combFb * d;
+                x = (x + d) * 0.5f;
+                at = (at + 1) & 4095;
+            }
+            else if (type >= 13 && type <= 17)
+            {
+                // vowel: three band passes in parallel
+                float y = 0.0f;
+                const float kq = 0.18f - 0.12f * res;
+                for (int f = 0; f < 3; ++f) y += fv[f][c].process (x, gv[f], kq, 1) * (f == 0 ? 1.0f : f == 1 ? 0.7f : 0.4f);
+                x = y * 1.6f;
+            }
+            else if (type == 18)
+            {
+                // phaser: four all-passes at the cutoff, mixed with the dry sound, resonance feeds back
+                float y = x + res * 0.7f * ap[3][c];
+                for (int st = 0; st < 4; ++st) { const float out = apC * y + ap[st][c]; ap[st][c] = y - apC * out; y = out; }
+                x = (x + y) * 0.5f;
+            }
+            ch[c][i] = x;
+        }
+        if (c == 1 && (type == 11 || type == 12)) combAt = at;
+    }
+}
+
 void NoteBlock::render (float* l, float* r, int n) noexcept
 {
     const int from = (int) (l - mixL.data());
     const double sr = sampleRate;
     const int type = getChoice (pFilter);
-    const float cut = get (pCutoff), res = get (pRes) * 0.01f, drive = get (pDrive) * 0.01f;
+    const float cut = get (pCutoff), res = get (pRes) * 0.01f, drive = driveNow();
     const float key = get (pKeyTrack) * 0.01f, fenv = get (pFilterEnv) * 0.01f;
     const float velSens = get (pVel) * 0.01f;
-    const float glideMs = get (pGlide);
-    const float k = 2.0f - 1.96f * res;                       // 1 / Q
-    // 0 LP12 1 LP24 2 Band 3 HP12 4 Notch 5 Off 6 LP6 7 HP24 8 Band24 9 Peak 10 Ladder 11 Comb+ 12 Comb- 13-17 Vowels 18 Phaser
-    const int mode = type == 2 || type == 8 ? 1 : type == 3 || type == 7 ? 2 : type == 4 ? 3 : 0;
-    const bool twoPole = type == 1 || type == 7 || type == 8 || type == 10, filterOn = type != 5;
-    const bool svfType = type <= 4 || type == 7 || type == 8 || type == 10;
-    // vowels: three formants (Hz) for a male voice; the cutoff shifts them (1 kHz = as written)
-    static const float vowels[5][3] { { 800, 1150, 2900 }, { 400, 1600, 2700 }, { 300, 2300, 3000 }, { 450, 800, 2830 }, { 325, 700, 2530 } };
+    const float glide = glideMs();
     const float driveGain = 1.0f + drive * 6.0f, driveNorm = 1.0f / dsp::fastTanh (driveGain);
 
     for (int vi = 0; vi < maxVoices; ++vi)
@@ -631,88 +708,22 @@ void NoteBlock::render (float* l, float* r, int n) noexcept
         {
             const int m = juce::jmin (32, n - s0);
             // glide, at control rate
-            if (glideMs > 0.5f) v.pitch += (v.target - v.pitch) * (1.0 - std::exp (-(double) m / (glideMs * 0.001 * sr / 3.0)));
+            if (glide > 0.5f) v.pitch += (v.target - v.pitch) * (1.0 - std::exp (-(double) m / (glide * 0.001 * sr / 3.0)));
             else v.pitch = v.target;
             std::fill (vl.begin(), vl.begin() + m, 0.0f);
             std::fill (vr.begin(), vr.begin() + m, 0.0f);
             sliceAt = from + s0;
             renderVoice (v, vi, vl.data(), vr.data(), m);
+            if (drive > 0.001f)
+                for (int i = 0; i < m; ++i) { vl[(size_t) i] = dsp::fastTanh (vl[(size_t) i] * driveGain) * driveNorm; vr[(size_t) i] = dsp::fastTanh (vr[(size_t) i] * driveGain) * driveNorm; }
             // the filter follows the key and the second envelope
-            const float oct = key * (float) (v.pitch - 60.0) / 12.0f + fenv * v.mod.level * 6.0f;
-            const float hz = juce::jlimit (20.0f, (float) (sr * 0.45), cut * std::exp2 (oct));
-            const float gc = (float) std::tan (juce::MathConstants<double>::pi * hz / sr);
-            // per-type coefficients, once per 32 samples
-            const float onePoleA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * hz / (float) sr);
-            const int combLen = juce::jlimit (2, 4095, (int) (sr / hz));
-            const float combFb = (type == 11 ? 1.0f : -1.0f) * res * 0.95f;
-            float gv[3] {};
-            if (type >= 13 && type <= 17)
-                for (int f = 0; f < 3; ++f)
-                    gv[f] = (float) std::tan (juce::MathConstants<double>::pi * juce::jlimit (60.0, sr * 0.45, (double) vowels[type - 13][f] * hz / 1000.0) / sr);
-            const float apC = (gc - 1.0f) / (gc + 1.0f);
+            v.run (type, cut * std::exp2 (key * (float) (v.pitch - 60.0) / 12.0f + fenv * v.mod.level * 6.0f + cutoffLean (vi)), res, sr, vl.data(), vr.data(), m);
             for (int i = 0; i < m; ++i)
             {
-                float a = vl[(size_t) i], b = vr[(size_t) i];
-                if (drive > 0.001f) { a = dsp::fastTanh (a * driveGain) * driveNorm; b = dsp::fastTanh (b * driveGain) * driveNorm; }
-                if (filterOn)
-                {
-                    float* ch[2] { &a, &b };
-                    for (int c = 0; c < 2; ++c)
-                    {
-                        float& x = *ch[c];
-                        if (svfType)
-                        {
-                            if (type == 10)
-                            {
-                                // ladder-ish: two resonant low passes, the second through a soft clip (squelch)
-                                x = v.fl[c].process (x, gc, k, 0);
-                                x = v.fl2[c].process (dsp::fastTanh (x * 1.5f) * 0.8f, gc, 2.0f - 1.2f * res, 0);
-                            }
-                            else
-                            {
-                                x = v.fl[c].process (x, gc, k, mode);
-                                if (twoPole) x = v.fl2[c].process (x, gc, 1.41f, mode);
-                            }
-                        }
-                        else if (type == 6) { v.onePole[c] += onePoleA * (x - v.onePole[c]); x = v.onePole[c]; }
-                        else if (type == 9) x = x + res * 3.0f * v.fl[c].process (x, gc, 0.7f, 1);   // peak: a bell at the cutoff
-                        else if (type == 11 || type == 12)
-                        {
-                            auto& line = v.comb[c];
-                            if (line.size() < 4096) continue;
-                            const int at = v.combAt;
-                            const float d = line[(size_t) ((at - combLen + 4096) & 4095)];
-                            const float y = x + combFb * d;
-                            line[(size_t) at] = y;
-                            x = (x + d) * 0.5f;
-                            if (c == 1) v.combAt = (at + 1) & 4095;
-                        }
-                        else if (type >= 13 && type <= 17)
-                        {
-                            // vowel: three band passes in parallel
-                            float y = 0.0f;
-                            const float kq = 0.18f - 0.12f * res;
-                            for (int f = 0; f < 3; ++f) y += v.fv[f][c].process (x, gv[f], kq, 1) * (f == 0 ? 1.0f : f == 1 ? 0.7f : 0.4f);
-                            x = y * 1.6f;
-                        }
-                        else if (type == 18)
-                        {
-                            // phaser: four all-passes at the cutoff, mixed with the dry sound, resonance feeds back
-                            float y = x + res * 0.7f * v.ap[3][c];
-                            for (int st = 0; st < 4; ++st)
-                            {
-                                const float out = apC * y + v.ap[st][c];
-                                v.ap[st][c] = y - apC * out;
-                                y = out;
-                            }
-                            x = (x + y) * 0.5f;
-                        }
-                    }
-                }
                 const float e = v.amp.next() * velGain;
                 v.mod.next();
-                l[s0 + i] += a * e;
-                r[s0 + i] += b * e;
+                l[s0 + i] += vl[(size_t) i] * e;
+                r[s0 + i] += vr[(size_t) i] * e;
             }
             if (! v.amp.active()) { v.note = -1; v.held = false; break; }
         }

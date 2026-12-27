@@ -286,6 +286,15 @@ namespace
             fp ("Brake", "Stopped rotors: a fixed, voiced tone", { { "speed", 2 }, { "ramp", 1.5f }, { "balance", 60 }, { "width", 70 }, { "drive", 20 } }),
         };
 
+        m[NodeType::Cloud] = {
+            fp ("Haze", "A soft blur behind the sound", { { "mix", 35 }, { "size", 420 }, { "scatter", 45 }, { "pitch", 0 }, { "freeze", 0 } }),
+            fp ("Swarm", "Tiny pieces everywhere", { { "mix", 80 }, { "size", 45 }, { "scatter", 100 }, { "pitch", 0 }, { "freeze", 0 } }),
+            fp ("Lift", "An octave up, slow and wide", { { "mix", 40 }, { "size", 700 }, { "scatter", 60 }, { "pitch", 12 }, { "freeze", 0 } }),
+            fp ("Undertow", "An octave down", { { "mix", 50 }, { "size", 900 }, { "scatter", 70 }, { "pitch", -12 }, { "freeze", 0 } }),
+            fp ("Dissolved", "Nothing left but the pieces", { { "mix", 100 }, { "size", 260 }, { "scatter", 85 }, { "pitch", 0 }, { "freeze", 0 } }),
+            fp ("Held", "Frozen: the last moment, for ever", { { "mix", 70 }, { "size", 600 }, { "scatter", 50 }, { "pitch", 0 }, { "freeze", 1 } }),
+        };
+
         //--- Delay -----------------------------------------------------------------
         m[NodeType::Delay] = {
             fp ("Slapback", "Rockabilly, country, 50s: one quick repeat", { { "mode", 1 }, { "time", 110 }, { "feedback", 5 }, { "mix", 35 }, { "lowcut", 150 }, { "highcut", 4500 }, { "mod", 10 } }),

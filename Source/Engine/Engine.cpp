@@ -1,6 +1,7 @@
 #include "Engine.h"
 #include "Engines.h"
 #include "Layer.h"
+#include "Master.h"
 #include "PluginScanner.h"
 #include "FactoryPresets.h"
 #include "StylePresets.h"
@@ -1255,6 +1256,8 @@ std::unique_ptr<Node> Engine::createNode (NodeType type) const
         case NodeType::Sampler:   return std::make_unique<SamplerBlock>();
         case NodeType::Engine:    return std::make_unique<EngineBlock>();
         case NodeType::Layer:     return std::make_unique<LayerBlock>();
+        case NodeType::Master:    return std::make_unique<MasterBlock>();
+        case NodeType::Cloud:     return std::make_unique<CloudBlock>();
         case NodeType::Plugin: break;
     }
     return nullptr;
@@ -1326,6 +1329,8 @@ std::unique_ptr<Node> Engine::makeNode (NodeType type)
         case NodeType::Sampler:   return std::make_unique<SamplerBlock>();
         case NodeType::Engine:    return std::make_unique<EngineBlock>();
         case NodeType::Layer:     return std::make_unique<LayerBlock>();
+        case NodeType::Master:    return std::make_unique<MasterBlock>();
+        case NodeType::Cloud:     return std::make_unique<CloudBlock>();
         case NodeType::Plugin: break;
     }
     return nullptr;

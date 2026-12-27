@@ -108,6 +108,22 @@ namespace keys { std::shared_ptr<const Wavetable> bankTable (const BankEntry&); 
 
 //==============================================================================
 /** Shared by the Synth and the Sampler: voices, MIDI, envelopes, the filter, glide. */
+namespace keys
+{
+/** One voice's filter (or a whole mix's): every type in filterTypes(). */
+struct FilterState
+{
+    Svf fl[2], fl2[2];
+    Svf fv[3][2];                        // vowel filters: three formants
+    float ap[4][2] {}, onePole[2] {};    // phaser all-passes, the 6 dB low pass
+    std::vector<float> comb[2];          // comb filters' delay lines
+    int combAt = 0;
+    void clear();
+    /** m (<= 32) samples in place at a cutoff in Hz. res: 0..1. */
+    void run (int type, float hz, float res, double sampleRate, float* l, float* r, int m) noexcept;
+};
+}
+
 class NoteBlock : public Block
 {
 public:
@@ -119,7 +135,7 @@ public:
     std::vector<std::pair<juce::String, std::vector<int>>> panelGroups() const override { return groups; }
 
 protected:
-    struct Voice
+    struct Voice : keys::FilterState
     {
         int note = -1;
         float velocity = 0.0f;
@@ -127,11 +143,6 @@ protected:
         juce::uint32 age = 0;
         double pitch = 60.0, target = 60.0;   // with glide
         keys::Env amp, mod;
-        keys::Svf fl[2], fl2[2];
-        keys::Svf fv[3][2];                  // vowel filters: three formants
-        float ap[4][2] {}, onePole[2] {};    // phaser all-passes, the 6 dB low pass
-        std::vector<float> comb[2];          // comb filters' delay lines
-        int combAt = 0;
         juce::Random rng;
         bool active() const noexcept { return amp.active(); }
     };
@@ -149,6 +160,18 @@ protected:
     virtual void output (juce::AudioBuffer<float>&, int n) noexcept;
     bool anyActive() const noexcept { for (auto& v : voices) if (v.active()) return true; return false; }
     juce::uint32 newestAge() const noexcept { juce::uint32 a = 0; for (auto& v : voices) if (v.active()) a = juce::jmax (a, v.age); return a; }
+    /** The keys, as they come in; a layer's rhythm may play them its own way. */
+    virtual void keyDown (int note, float vel) noexcept { noteOn (note, vel); }
+    virtual void keyUp (int note) noexcept { noteOff (note); }
+    virtual void allUp() noexcept {}
+    /** The voices for a stretch of the chunk with no key events in it (from: where it begins). */
+    virtual void stretch (int from, int n) noexcept { render (mixL.data() + from, mixR.data() + from, n); }
+    virtual int voiceMode() const noexcept { return getChoice (pMode); }
+    virtual float glideMs() const noexcept { return get (pGlide); }
+    virtual float driveNow() const noexcept { return get (pDrive) * 0.01f; }
+    /** No two voices quite alike: octaves of cutoff, and how long its envelopes take. */
+    virtual float cutoffLean (int) const noexcept { return 0.0f; }
+    virtual float timeLean (int) const noexcept { return 1.0f; }
     int sliceAt = 0;             // where in the chunk the samples being rendered now begin
     /** A one-shot sound plays to its end: note-off doesn't release it. */
     virtual bool holdsThroughNoteOff() const noexcept { return false; }
@@ -164,10 +187,11 @@ protected:
     float modWheel = 0.0f;       // 0..1
     std::vector<float> mixL, mixR, vl, vr;
 
-private:
     void noteOn (int note, float vel) noexcept;
     void noteOff (int note) noexcept;
     void render (float* l, float* r, int n) noexcept;
+
+private:
     juce::uint32 clock = 0;
     bool pedal = false;
     std::vector<int> monoStack;

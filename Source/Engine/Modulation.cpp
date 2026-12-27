@@ -1,5 +1,6 @@
 #include "Modulation.h"
 #include "Layer.h"
+#include "Master.h"
 
 namespace rig
 {
@@ -650,7 +651,7 @@ void ModMatrix::resolve (Node& root) noexcept
     }
     if (! notesDrive.load (std::memory_order_relaxed)) return;
     // the layers, in order, and what each macro reaches
-    numLayers = 0;
+    numLayers = 0; masterSection = nullptr;
     using L = LayerBlock; using M = PlayBlock;
     struct Reach { int macro, param; float depth; };
     static constexpr Reach reach[] {
@@ -659,8 +660,7 @@ void ModMatrix::resolve (Node& root) noexcept
         { M::Attack, L::pAAtk, 0.5f }, { M::Attack, L::pEAtk, 0.35f },
         { M::Tail, L::pARel, 0.4f }, { M::Tail, L::pRing, 0.35f }, { M::Tail, L::pEDec, 0.2f },
         { M::Dirt, L::pFDrive, 0.6f }, { M::Dirt, L::pFold, 0.35f }, { M::Dirt, L::pChaos, 0.25f },
-        { M::Width, L::pWidth, 0.5f }, { M::Width, L::pSpread, 0.4f }, { M::Width, L::pDet, 0.2f },
-        { M::Space, L::pCloud, 0.3f } };
+        { M::Width, L::pWidth, 0.5f }, { M::Width, L::pSpread, 0.4f }, { M::Width, L::pDet, 0.2f } };
     eachBlock (root, [this] (Block& b) noexcept
     {
         auto hit = [&] (int macro, int param, float depth) { if (param < 0 || numHits >= maxSlots) return; const int s = slotFor (&b, param); if (s >= 0) hits[(size_t) numHits++] = { s, macro, depth }; };
@@ -670,6 +670,7 @@ void ModMatrix::resolve (Node& root) noexcept
             for (auto& r : reach) hit (r.macro, r.param, r.depth);
             return;
         }
+        if (auto* m = dynamic_cast<MasterBlock*> (&b)) { masterSection = m; return; }
         const auto cat = b.getCategory();
         if (cat == Category::Reverb || cat == Category::Delay) hit (M::Space, b.spaceKnob(), 0.45f);
         else if (cat == Category::Drive) hit (M::Dirt, b.dirtKnob(), 0.4f);
@@ -754,6 +755,7 @@ void ModMatrix::process (const float* in, int n, double ppq, const juce::MidiBuf
             layers[(size_t) i]->blend.store (numLayers < 2 ? 1.0f : sh[(size_t) i], std::memory_order_relaxed);
             layers[(size_t) i]->bpmIfFree.store (bpm.load (std::memory_order_relaxed), std::memory_order_relaxed);
         }
+        if (masterSection != nullptr) masterSection->bpmIfFree.store (bpm.load (std::memory_order_relaxed), std::memory_order_relaxed);
     }
     for (int s = 0; s < numSlots; ++s)
         if (slots[(size_t) s].block != &play)

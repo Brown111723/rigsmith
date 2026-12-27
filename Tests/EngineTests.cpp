@@ -1,5 +1,6 @@
 // Headless smoke tests for the Rigsmith engine. Build with -DRIGSMITH_TESTS=ON.
 #include "Engine/Layer.h"
+#include "Engine/Master.h"
 #include "Engine/Engine.h"
 #include "Engine/Randomiser.h"
 #include "Engine/Synth.h"
@@ -155,9 +156,142 @@ int runTubeRender (const juce::File&, const juce::File&, int, int);
 int runRigRender (const juce::File&, const juce::File&, int, int);
 namespace rig { int runFit (const juce::File&, int); }
 
+/** Synsmith's rhythms, dirts and master section (v0.35). */
+static void checkRhythm()
+{
+    using R = RhythmIds; using L = LayerBlock; using M = MasterBlock;
+    struct Rig
+    {
+        RigBuses buses; std::vector<std::unique_ptr<L>> layers; std::unique_ptr<M> master; std::vector<std::vector<float>> out; double ppq = -1; bool finite = true; juce::int64 at = 0;
+        Rig (int n, bool withMaster)
+        {
+            buses.prepare (64);
+            for (int i = 0; i < n; ++i) { auto b = std::make_unique<L>(); b->slot = i; b->set (L::pFType, 5); b->set (L::pAAtk, 0.1f); b->set (L::pADec, 60); b->set (L::pASus, 0); b->set (L::pARel, 5); b->set (L::pDrift, 0); layers.push_back (std::move (b)); }
+            if (withMaster) master = std::make_unique<M>();
+        }
+        void prepare() { for (auto& l : layers) l->prepare (48000.0, 64); if (master) master->prepare (48000.0, 64); out.assign (layers.size() + 1, {}); }
+        void run (double seconds, int noteAt = -1, int offAt = -1, int note = 48)
+        {
+            const int blocks = (int) (seconds * 750.0);
+            for (int k = 0; k < blocks; ++k)
+            {
+                juce::MidiBuffer midi;
+                if (noteAt >= 0 && noteAt / 64 == k) midi.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 110), noteAt % 64);
+                if (offAt >= 0 && offAt / 64 == k) midi.addEvent (juce::MidiMessage::noteOff (1, note), offAt % 64);
+                RigMidi::events = &midi; RigBuses::current = &buses; RigIo::offset = 0; RigIo::bpm = 120.0; RigIo::ppq = ppq >= 0 ? ppq + (double) at * 2.0 / 48000.0 : -1.0;
+                juce::AudioBuffer<float> mix (2, 64); mix.clear();
+                for (size_t i = 0; i < layers.size(); ++i)
+                {
+                    juce::AudioBuffer<float> b (2, 64); b.clear(); layers[i]->process (b, 64);
+                    out[i].insert (out[i].end(), b.getReadPointer (0), b.getReadPointer (0) + 64);
+                    for (int c = 0; c < 2; ++c) mix.addFrom (c, 0, b, c, 0, 64);
+                }
+                if (master) master->process (mix, 64);
+                out.back().insert (out.back().end(), mix.getReadPointer (0), mix.getReadPointer (0) + 64);
+                for (int i = 0; i < 64; ++i) finite = finite && std::isfinite (mix.getSample (0, i)) && std::isfinite (mix.getSample (1, i));
+                RigMidi::events = nullptr; RigBuses::current = nullptr; RigIo::bpm = 0; RigIo::ppq = -1; at += 64;
+            }
+        }
+        // where the sound starts up out of near silence
+        static std::vector<int> onsets (const std::vector<float>& x)
+        {
+            std::vector<int> o; float e = 0; bool open = true;
+            for (size_t i = 0; i < x.size(); ++i) { e = juce::jmax (std::abs (x[i]), e * 0.9985f); if (open && e > 0.02f) { o.push_back ((int) i); open = false; } else if (! open && e < 0.004f) open = true; }
+            return o;
+        }
+        static double rms (const std::vector<float>& x, size_t a, size_t b) { double s = 0; b = juce::jmin (b, x.size()); for (size_t i = a; i < b; ++i) s += (double) x[i] * x[i]; return std::sqrt (s / (double) juce::jmax ((size_t) 1, b - a)); }
+    };
+    auto steps = [] (Block& b, int base, std::initializer_list<float> v) { b.set (base + R::Steps, (float) v.size()); int i = 0; for (float x : v) b.set (base + R::L1 + i++, x); };
+    auto near = [] (const std::vector<int>& got, std::initializer_list<int> want, int by) { if (got.size() != want.size()) return false; size_t i = 0; for (int w : want) if (std::abs (got[i++] - w) > by) return false; return true; };
+    auto list = [] (const std::vector<int>& v) { juce::String s; for (int x : v) s << x << " "; return s; };
+    {
+        // one key held for a bar: 1 . . x  at 1/8 -> 0, 3, 4, 7 eighths; a rest is a rest; nothing after the key is up
+        Rig r (2, false); auto& a = *r.layers[0]; a.set (L::pRhythm + R::On, 1); a.set (L::pRhythm + R::Mode, 1); a.set (L::pRhythm + R::Rate, 5); steps (a, L::pRhythm, { 1, 0, 0, 1 });
+        auto& b = *r.layers[1]; b.set (L::pRhythm + R::On, 1); b.set (L::pRhythm + R::Mode, 1); b.set (L::pRhythm + R::Rate, 5); steps (b, L::pRhythm, { 1, 0, 0 });
+        r.prepare(); r.run (3.0, 0, 95000);
+        const auto x = Rig::onsets (r.out[0]), y = Rig::onsets (r.out[1]);
+        CHECK (near (x, { 0, 36000, 48000, 84000 }, 80) && near (y, { 0, 36000, 72000 }, 80), "one key held is a beat: two layers, four steps against three (" + list (x) + "/ " + list (y) + ")");
+    }
+    {
+        // on the song's grid: a key a little late still catches its step, and the next lands on the beat
+        Rig r (1, false); auto& a = *r.layers[0]; a.set (L::pRhythm + R::On, 1); a.set (L::pRhythm + R::Mode, 1); a.set (L::pRhythm + R::Rate, 3); steps (a, L::pRhythm, { 1 });
+        r.ppq = 8.0; r.prepare(); r.run (2.0, 2000);
+        const auto x = Rig::onsets (r.out[0]);
+        CHECK (near (x, { 2000, 24000, 48000, 72000 }, 80), "a late key catches its step, then the song's beat has it (" + list (x) + ")");
+    }
+    {
+        // follow: layer 2 plays layer 1's pattern, layer 1 the master's; swing moves the second of each pair
+        Rig r (2, true);
+        for (int i = 0; i < 2; ++i) { auto& a = *r.layers[(size_t) i]; a.set (L::pRhythm + R::On, 1); a.set (L::pRhythm + R::Mode, 1); }
+        r.layers[0]->set (L::pRhythm + R::From, 5); r.layers[1]->set (L::pRhythm + R::From, 1); r.layers[0]->set (L::pRhythm + R::Rate, 5); steps (*r.layers[0], L::pRhythm, { 1, 1 });
+        r.layers[0]->set (L::pRhythm + R::Swing, 50); r.master->set (M::pRhythm + R::Rate, 3); steps (*r.master, M::pRhythm, { 1, 0 });
+        r.prepare(); r.run (2.0, 6400);
+        const auto x = Rig::onsets (r.out[0]), y = Rig::onsets (r.out[1]);
+        CHECK (near (x, { 6400, 54400 }, 80) && near (y, { 6400, 22000, 30400, 46000, 54400, 70000, 78400, 94000 }, 90), "layers follow the master's pattern, or each other's (" + list (x) + "/ " + list (y) + ")");
+    }
+    {
+        // gate: chops, and at depth 0 leaves alone; step pitches play a line
+        Rig r (3, false); for (auto& l : r.layers) { l->set (L::pASus, 100); l->set (L::pRhythm + R::On, 1); l->set (L::pRhythm + R::Rate, 3); l->set (L::pRhythm + R::Length, 100); l->set (L::pRhythm + R::Shape, 0); steps (*l, L::pRhythm, { 1, 0 }); }
+        r.layers[1]->set (L::pRhythm + R::Depth, 0); steps (*r.layers[2], L::pRhythm, { 1, 1 }); r.layers[2]->set (L::pRhythm + R::P1 + 1, 12);
+        r.prepare(); r.run (1.0, 0);
+        auto crossings = [] (const std::vector<float>& x, int a, int b) { int n = 0; for (int i = a + 1; i < b; ++i) if (x[(size_t) i - 1] <= 0 && x[(size_t) i] > 0) ++n; return n; };
+        juce::ignoreUnused (crossings);
+        // the pitch, by how well the wave matches itself one period of the low note later against half of one
+        auto same = [&] (const std::vector<float>& x, int a, double lag) { double p = 0, q = 0, s = 0; const int k = (int) std::lround (lag); for (int i = a; i < a + 6000; ++i) { p += (double) x[(size_t) i] * x[(size_t) (i + k)]; q += (double) x[(size_t) i] * x[(size_t) i]; s += (double) x[(size_t) (i + k)] * x[(size_t) (i + k)]; } return p / std::sqrt (q * s + 1.0e-12); };
+        const double period = 48000.0 / 130.8128;
+        const double on = Rig::rms (r.out[0], 4000, 20000), off = Rig::rms (r.out[0], 28000, 44000), u1 = Rig::rms (r.out[1], 4000, 20000), u2 = Rig::rms (r.out[1], 28000, 44000), low = same (r.out[2], 8000, period / 2), high = same (r.out[2], 32000, period / 2);
+        CHECK (on > 0.02 && off < on * 0.01 && std::abs (u1 - u2) < u1 * 0.2 && low < 0.8 && high > 0.9, "the gate chops as deep as it is told, and steps can carry a tune (" + juce::String (off / on, 4) + ", " + juce::String (low, 2) + " " + juce::String (high, 2) + ")");
+    }
+    {
+        // every dirt, on a chord in a layer and on the master: finite, in level, no DC, and not the clean sound
+        juce::String wrong;
+        for (int t = 0; t < Dirt::numTypes; ++t) for (float d : { 25.0f, 100.0f })
+        {
+            Rig r (2, true); for (auto& l : r.layers) { l->set (L::pASus, 100); l->set (L::pFType, 1); l->set (L::pFCut, 3000); }
+            auto& a = *r.layers[0]; a.set (L::pDirt, (float) t); a.set (L::pFDrive, d);
+            r.prepare(); r.run (1.0, 0);
+            const double x = Rig::rms (r.out[0], 10000, 40000), y = Rig::rms (r.out[1], 10000, 40000); double dc = 0, diff = 0; for (int i = 10000; i < 40000; ++i) { dc += r.out[0][(size_t) i] / 30000.0; diff += std::pow (r.out[0][(size_t) i] / x - r.out[1][(size_t) i] / y, 2) / 30000.0; }
+            std::printf ("    %-7s %3.0f%%  %+.1f dB  different %.2f\n", Dirt::names()[t].toRawUTF8(), d, 20 * std::log10 (x / y), diff);
+            if (! r.finite || x > y * 4.5 || x < y * 0.35 || std::abs (dc) > 0.02 || diff < 0.002) wrong << Dirt::names()[t] << " " << d << " ";
+        }
+        CHECK (wrong.isEmpty(), "eight dirts, each on its own note " + wrong);
+    }
+    {
+        // the master: everything off is nothing at all; everything on (every filter type) stays finite and in level; tape stops and starts
+        Rig clean (2, true); clean.prepare(); clean.run (0.5, 0); bool same = true; for (size_t i = 0; i < clean.out[2].size(); ++i) same = same && std::abs (clean.out[2][i] - clean.out[0][i] - clean.out[1][i]) < 1.0e-6f;
+        juce::String wrong;
+        for (int f = 0; f < keys::filterTypes().size(); ++f)
+        {
+            Rig r (2, true); for (auto& l : r.layers) l->set (L::pASus, 100);
+            auto& m = *r.master; for (int p : { (int) M::pDirtOn, (int) M::pFilterOn, (int) M::pTapeOn, (int) M::pGlueOn, (int) M::pPlayOn, (int) M::pRhythm + (int) R::On }) m.set (p, 1);
+            m.set (M::pFType, (float) f); m.set (M::pFRes, 90); m.set (M::pDirtType, (float) (f % Dirt::numTypes)); m.set (M::pDrive, 90); m.set (M::pWarble, 100); m.set (M::pFlutter, 100); m.set (M::pAge, 100); m.set (M::pDrops, 100); m.set (M::pSqueeze, 100); m.set (M::pWeight, 100); m.set (M::pAnalog, 100);
+            r.prepare(); r.run (1.0, 0); float pk = 0; for (float x : r.out[2]) pk = juce::jmax (pk, std::abs (x));
+            if (! r.finite || pk > 6.0f || pk < 0.02f) wrong << keys::filterTypes()[f] << " " << pk << " ";
+        }
+        Rig t (1, true); t.layers[0]->set (L::pASus, 100); t.master->set (M::pTapeOn, 1); t.prepare(); t.run (0.5, 0); t.master->set (M::pStop, 1); t.run (1.5); t.master->set (M::pStop, 0); t.run (0.5);
+        const double before = Rig::rms (t.out[1], 12000, 24000), stopped = Rig::rms (t.out[1], 80000, 95000), after = Rig::rms (t.out[1], 100000, 119000);
+        CHECK (same && wrong.isEmpty() && stopped < before * 0.02 && after > before * 0.5, "the master section: silent when off, sane with all of it on, and the tape stops and starts (" + wrong + juce::String (stopped / before, 3) + " " + juce::String (after / before, 2) + ")");
+        // playing: one voice, tuned down, for every layer
+        Rig p (1, true); p.layers[0]->set (L::pASus, 100); p.master->set (M::pPlayOn, 1); p.master->set (M::pVMode, 2); p.master->set (M::pTune, -12); p.prepare(); p.run (0.5, 0);
+        CHECK (p.buses.playing.mode == 1 && p.buses.playing.tune < -11 && p.finite, "the master says how the layers are played");
+    }
+    {
+        CloudBlock c; c.set (CloudBlock::pMix, 100); c.prepare (48000.0, 64); double in = 0, held = 0, gone = 0, junk = 0; bool finite = true;
+        for (int k = 0; k < 9000; ++k)
+        {
+            juce::AudioBuffer<float> b (2, 64); for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < 64; ++i) b.setSample (ch, i, k < 1500 ? 0.3f * std::sin (0.05f * (float) (k * 64 + i)) : 0.0f);
+            if (k == 1400) c.set (CloudBlock::pFreeze, 1); if (k == 4000) c.set (CloudBlock::pFreeze, 0);
+            c.process (b, 64); for (int i = 0; i < 64; ++i) { const float x = b.getSample (0, i); finite = finite && std::isfinite (x) && std::abs (x) < 1.5f; (k < 1400 ? in : k > 3000 && k < 4000 ? held : k > 8800 ? gone : junk) += x * x; }
+        }
+        CHECK (finite && in > 1 && held > 1 && gone < 1.0e-3, "the cloud: grains, a held moment, and quiet after");
+    }
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    checkRhythm();
+    if (argc > 1 && juce::String (argv[1]) == "--rhythm") return failures == 0 ? 0 : 1;
     // keep the tests' settings away from the real Rigsmith.ini
     if (false)
     {

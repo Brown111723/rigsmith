@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(Rigsmith VERSION 0.34.0 LANGUAGES C CXX)
+project(Rigsmith VERSION 0.35.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -125,6 +125,8 @@ target_sources(Rigsmith PRIVATE
     Source/Engine/Engines.cpp
     Source/Engine/Model.cpp
     Source/Engine/Layer.cpp
+    Source/Engine/Rhythm.cpp
+    Source/Engine/Master.cpp
     Source/Engine/KeysPatches.cpp
     Source/Engine/Randomiser.cpp
     Source/Engine/IniFile.cpp
@@ -254,6 +256,8 @@ if(RIGSMITH_TESTS)
         Source/Engine/Engines.cpp
     Source/Engine/Model.cpp
     Source/Engine/Layer.cpp
+    Source/Engine/Rhythm.cpp
+    Source/Engine/Master.cpp
         Source/Engine/KeysPatches.cpp
         Source/Engine/Randomiser.cpp
     Source/Engine/IniFile.cpp

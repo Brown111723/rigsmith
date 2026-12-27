@@ -54,12 +54,11 @@ std::vector<ParamSpec> layerSpecs()
     a (P ("width", "Width", 0.0f, 200.0f, 100.0f, "%").rand (60.0f, 170.0f));
     a (pct ("punch", "Punch", 0.0f, 0.0f, 70.0f));
     a (bi ("curve", "Curve", 0.0f, -60.0f, 60.0f));
-    a (pct ("pulse", "Pulse", 0.0f, 0.0f, 90.0f));
-    a (Choice ("pulserate", "Pulse rate", LayerBlock::pulseRates(), 5));
     a (Choice ("ftype", "Filter", keys::filterTypes(), 1));
     a (P ("cutoff", "Cutoff", 20.0f, 20000.0f, 16000.0f, "Hz").mid (900.0f).rand (150.0f, 7000.0f));
     a (pct ("res", "Resonance", 10.0f, 0.0f, 60.0f));
     a (pct ("fdrive", "Drive", 0.0f, 0.0f, 60.0f));
+    a (Choice ("dirt", "Dirt", Dirt::names(), 0));
     a (bi ("fenv", "Envelope", 0.0f, -20.0f, 70.0f));
     a (bi ("keytrack", "Key follow", 30.0f, 0.0f, 80.0f));
     a (ms ("matk", "Filter attack", 5.0f, 0.5f, 4000.0f));
@@ -67,14 +66,9 @@ std::vector<ParamSpec> layerSpecs()
     a (pct ("msus", "Filter sustain", 30.0f, 0.0f, 90.0f));
     a (ms ("mrel", "Filter release", 800.0f, 80.0f, 8000.0f));
     a (P ("tune", "Tune", -36.0f, 36.0f, 0.0f, "st").dec (2).fixed());
-    a (pct ("drift", "Drift", 12.0f, 0.0f, 45.0f));
+    a (pct ("drift", "Analog", 12.0f, 0.0f, 45.0f));
     a (P ("low", "Range low", 20.0f, 20000.0f, 20.0f, "Hz").mid (640.0f).fixed());
     a (P ("high", "Range high", 20.0f, 20000.0f, 20000.0f, "Hz").mid (640.0f).fixed());
-    a (pct ("cloud", "Cloud", 0.0f, 0.0f, 75.0f));
-    a (P ("csize", "Grain size", 15.0f, 1500.0f, 260.0f, "ms").mid (220.0f).rand (40.0f, 900.0f));
-    a (pct ("cscatter", "Scatter", 40.0f, 10.0f, 100.0f));
-    a (P ("cpitch", "Cloud pitch", -24.0f, 24.0f, 0.0f, "st").dec (0).fixed());
-    a (Toggle ("freeze", "Freeze", false));
     a (Choice ("modby", "Modulated by", { "Nothing", "Layer 1", "Layer 2", "Layer 3", "Layer 4" }, 0));
     a (pct ("modamt", "Amount", 25.0f, 5.0f, 60.0f));
     a (P ("voices", "Voices", 1.0f, 16.0f, 8.0f).dec (0).fixed());
@@ -82,14 +76,11 @@ std::vector<ParamSpec> layerSpecs()
     a (P ("glide", "Glide", 0.0f, 5000.0f, 0.0f, "ms").mid (300.0f).fixed());
     a (P ("bend", "Bend range", 0.0f, 24.0f, 2.0f, "st").dec (0).fixed());
     a (P ("level", "Level", -48.0f, 6.0f, -6.0f, "dB").mid (-10.0f).fixed());
+    addRhythmSpecs (s, false);
     jassert ((int) s.size() == LayerBlock::numLayerParams);
     return s;
 }
-const double beatsOf[] { 4.0, 2.0, 1.5, 1.0, 0.75, 0.5, 1.0 / 3.0, 0.375, 0.25, 1.0 / 6.0, 0.125 };
 }
-
-const juce::StringArray& LayerBlock::pulseRates() { static const juce::StringArray r { "1/1", "1/2", "1/4.", "1/4", "1/8.", "1/8", "1/8T", "1/16.", "1/16", "1/16T", "1/32" }; return r; }
-double LayerBlock::pulseBeats (int c) noexcept { return beatsOf[juce::jlimit (0, (int) std::size (beatsOf) - 1, c)]; }
 
 LayerBlock::LayerBlock() : NoteBlock (NodeType::Layer, layerSpecs())
 {
@@ -98,9 +89,10 @@ LayerBlock::LayerBlock() : NoteBlock (NodeType::Layer, layerSpecs())
     pModA = pEAtk; pModD = pEDec; pModS = pESus; pModR = pERel;
     pVoices = pVVoices; pMode = pVMode; pGlide = pVGlide; pBend = pVBend; pLevel = pVLevel;
     groups = { { "Timbre", { pSource, pPos, pBendW, pFold, pHarm, pUni, pDet, pSpread, pNoise, pKind, pMorph, pSize, pMat, pStiff, pRing, pBody, pForce, pRough, pChaos } },
-               { "Amplitude", { pVLevel, pPan, pWidth, pAVel, pPunch, pCurve, pPulse, pPulseRate, pAAtk, pADec, pASus, pARel } },
-               { "Frequency", { pFType, pFCut, pFRes, pFDrive, pFEnv, pFKey, pTune, pVGlide, pDrift, pLow, pHigh, pEAtk, pEDec, pESus, pERel } },
-               { "Layer", { pCloud, pCSize, pCScatter, pCPitch, pFreeze, pModBy, pModAmt, pVVoices, pVMode, pVBend } } };
+               { "Amplitude", { pVLevel, pPan, pWidth, pAVel, pPunch, pCurve, pAAtk, pADec, pASus, pARel } },
+               { "Frequency", { pFType, pFCut, pFRes, pFDrive, pDirt, pFEnv, pFKey, pTune, pVGlide, pDrift, pLow, pHigh, pEAtk, pEDec, pESus, pERel } },
+               { "Rhythm", { pRhythm + RhythmIds::Steps, pRhythm + RhythmIds::Swing, pRhythm + RhythmIds::Depth, pRhythm + RhythmIds::Length, pRhythm + RhythmIds::Shape, pRhythm + RhythmIds::Chance } },
+               { "Layer", { pModBy, pModAmt, pVVoices, pVMode, pVBend } } };
     juce::String err;
     loadWave ("Basic shapes/Basic Shapes", err);
 }
@@ -222,7 +214,7 @@ juce::String LayerBlock::formatValue (int i, float v) const
     }
     if (i == pPan) return std::abs (v) < 0.5f ? juce::String ("Centre") : juce::String (juce::roundToInt (std::abs (v))) + (v < 0 ? " L" : " R");
     const auto& s = getSpecs()[(size_t) i];
-    if (s.unit == "ms" && i != pCSize && i != pVGlide)
+    if (s.unit == "ms" && i != pVGlide)
         return v < 10.0f ? juce::String (v, 1) + " ms" : v < 1000.0f ? juce::String (juce::roundToInt (v)) + " ms" : juce::String (v / 1000.0f, v < 10000.0f ? 2 : 1) + " s";
     if (s.min == -100.0f && s.unit == "%" && v > 0.5f) return "+" + juce::String (juce::roundToInt (v)) + "%";
     if (i == pTune) return std::abs (v - std::round (v)) < 0.005f ? (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v)) + " st" : (v > 0 ? "+" : "") + juce::String (v, 2) + " st";
@@ -266,10 +258,8 @@ void LayerBlock::prepareImpl (double sr, int block)
 {
     NoteBlock::prepareImpl (sr, block);
     for (auto& v : lv) v.model.prepare (sr);
-    cloudL.assign ((size_t) (sr * 6.0), 0.0f);
-    cloudR.assign (cloudL.size(), 0.0f);
-    cloudAt = 0; quiet = 1 << 30; alive = 0;
-    for (auto& g : grains) g.on = false;
+    { juce::Random q (77); for (auto& v : lv) { v.lean = q.nextFloat() * 2 - 1; v.lean2 = q.nextFloat() * 2 - 1; } }
+    numKeys = numStruck = 0;
     for (auto& a : hp) for (auto& f : a) f.reset();
     for (auto& a : lp) for (auto& f : a) f.reset();
     gainL = gainR = 0;
@@ -283,6 +273,7 @@ void LayerBlock::startVoice (Voice& v, bool fresh) noexcept
     e.releasedAt = -1.0f;
     if (fresh)
     {
+        for (auto& d : e.dirt) d.reset();
         for (auto& p : e.ph) p = 0.5 + 0.5 * e.rnd();
         e.ph[0] = 0.0;
         for (int i = 0; i < 8; ++i) e.wander[(size_t) i] = e.wanderTo[(size_t) i] = e.rnd();
@@ -295,6 +286,8 @@ void LayerBlock::startVoice (Voice& v, bool fresh) noexcept
 void LayerBlock::beginChunk() noexcept
 {
     ms = modelSettings();
+    if (RigBuses::current != nullptr) playing = RigBuses::current->playing;
+    analog = juce::jmin (1.0f, (get (pDrift) + playing.analog) * 0.01f);
     drive = nullptr;
     const int by = getChoice (pModBy);
     if (by > 0 && RigBuses::current != nullptr && by - 1 != slot.load (std::memory_order_relaxed))
@@ -304,17 +297,24 @@ void LayerBlock::beginChunk() noexcept
     }
     const float curve = get (pCurve) * 0.01f;
     for (auto& v : voices) v.amp.curve = curve;
+    rhythm.begin (*this, pRhythm, slot.load (std::memory_order_relaxed), sampleRate, (double) bpmIfFree.load (std::memory_order_relaxed));
+    const bool striking = rhythm.on && rhythm.strike;
+    if (striking && ! wasStriking) for (int i = 0; i < numKeys; ++i) noteOff (keys[(size_t) i].note);     // the steps play them from here
+    if (! striking && wasStriking) letGo();
+    wasStriking = striking;
+    if (! rhythm.on) stepPitch = 0;
+    liveStep.store (rhythm.on && (numKeys > 0 || RigIo::ppq >= 0.0) ? rhythm.liveIndex() : -1, std::memory_order_relaxed);
 }
 
 void LayerBlock::renderVoice (Voice& v, int vi, float* l, float* r, int n) noexcept
 {
     auto& e = lv[(size_t) vi];
-    const float drift = get (pDrift) * 0.01f;
+    const float drift = analog;
     if ((e.driftLeft -= n) <= 0) { e.driftLeft = (int) (sampleRate * (0.25 + 0.5 * std::abs (e.rnd()))); e.pitchTo = e.rnd(); for (auto& w : e.wanderTo) w = e.rnd(); }
     const float ease = (float) (1.0 - std::exp (-n / (0.5 * sampleRate)));
     e.pitchDrift += (e.pitchTo - e.pitchDrift) * ease;
     for (int i = 0; i < 8; ++i) e.wander[(size_t) i] += (e.wanderTo[(size_t) i] - e.wander[(size_t) i]) * ease;
-    const double note = v.pitch + get (pTune) + bend + drift * drift * 0.7f * e.pitchDrift;
+    const double note = v.pitch + get (pTune) + playing.tune + bend + (wasStriking ? 0.0f : stepPitch) + drift * drift * 0.7f * e.pitchDrift;
     const double hz = 440.0 * std::exp2 ((note - 69.0) / 12.0);
     if (v.amp.stage == keys::Env::Release && e.releasedAt < 0) { e.releasedAt = (float) e.t; e.model.stop(); }
 
@@ -379,6 +379,17 @@ void LayerBlock::renderVoice (Voice& v, int vi, float* l, float* r, int n) noexc
     if (const float nz = get (pNoise) * 0.01f; nz > 0.002f && ! isModel())
         for (int i = 0; i < n; ++i) { const float a = e.rnd(), b = e.rnd(); l[i] += a * nz * nz * 0.5f; r[i] += b * nz * nz * 0.5f; }
 
+    // dirt, on each note by itself
+    if (const int type = getChoice (pDirt); type > 0)
+        if (const float d = get (pFDrive) * 0.01f; d > 0.001f)
+            for (int i = 0; i < n; ++i) { l[i] = e.dirt[0].process (type, l[i], d, (float) sampleRate); r[i] = e.dirt[1].process (type, r[i], d, (float) sampleRate); }
+    // analog: a little weight on the peaks, more on some voices than others
+    if (analog > 0.02f)
+    {
+        const float g = 1.0f + analog * (0.5f + 0.25f * e.lean), k = analog * 0.8f;
+        for (int i = 0; i < n; ++i) { l[i] += (dsp::fastTanh (l[i] * g + 0.06f * analog) - 0.06f * analog - l[i]) * k; r[i] += (dsp::fastTanh (r[i] * g + 0.06f * analog) - 0.06f * analog - r[i]) * k; }
+    }
+
     // punch: the first moments lean forward
     if (const float punch = get (pPunch) * 0.01f; punch > 0.004f && e.t < 0.25)
     {
@@ -393,75 +404,65 @@ void LayerBlock::renderVoice (Voice& v, int vi, float* l, float* r, int n) noexc
     }
 }
 
-void LayerBlock::doCloud (float* l, float* r, int n) noexcept
+//==============================================================================
+void LayerBlock::letGo() noexcept { for (int i = 0; i < numStruck; ++i) noteOff (struck[(size_t) i]); numStruck = 0; }
+
+void LayerBlock::strikeStep (const RhythmPlayer::Now& w) noexcept
 {
-    const float amt = get (pCloud) * 0.01f;
-    const bool frozen = get (pFreeze) > 0.5f;
-    const int size = (int) cloudL.size();
-    if (size < 1000) return;
-    if (amt < 0.004f && wetNow < 0.001f) { quiet = 1 << 30; wasFrozen = false; return; }
-    float pk = 0;
-    for (int i = 0; i < n; ++i) pk = juce::jmax (pk, std::abs (l[i]), std::abs (r[i]));
-    if (pk > 1.0e-4f) quiet = 0; else if (quiet < (1 << 29)) quiet += n;
-    if (frozen && ! wasFrozen) frozenAt = cloudAt;
-    wasFrozen = frozen;
-    const bool any = anyActive();
-    // frozen, it would sound for ever: it opens and closes with the notes
-    const float to = any ? 1.0f : 0.0f;
-    const float speed = any ? 0.004f : 1.0f - std::exp (-1.0f / juce::jmax (0.01f, get (pARel) * 0.001f * 0.3f * (float) sampleRate));
-    const bool asleep = quiet > size && ! frozen;
-    const float ms0 = get (pCSize), scatter = get (pCScatter) * 0.01f;
-    const double step0 = std::exp2 (get (pCPitch) / 12.0);
-    const double every = juce::jmax (40.0, ms0 * 0.001 * sampleRate / (5.0 + 5.0 * scatter));
-    // a frozen cloud keeps the last second and a half; a living one the last few
-    const double reach = (0.02 + scatter * (frozen ? 1.6 : 3.4)) * sampleRate;
-    for (int i = 0; i < n; ++i)
+    letGo();
+    if (w.level < 0.02f) return;
+    for (int i = 0; i < numKeys; ++i)
     {
-        if (! frozen)
+        const int note = juce::jlimit (0, 127, keys[(size_t) i].note + w.pitch);
+        noteOn (note, juce::jlimit (0.02f, 1.0f, keys[(size_t) i].vel * w.level));
+        if (numStruck < (int) struck.size()) struck[(size_t) numStruck++] = note;
+    }
+}
+
+void LayerBlock::keyDown (int note, float vel) noexcept
+{
+    const bool first = numKeys == 0;
+    for (int i = 0; i < numKeys; ++i) if (keys[(size_t) i].note == note) { keys[(size_t) i] = keys[(size_t) --numKeys]; break; }
+    if (numKeys < (int) keys.size()) keys[(size_t) numKeys++] = { note, vel };
+    if (first) rhythm.firstKey();
+    if (! (rhythm.on && rhythm.strike)) { noteOn (note, vel); return; }
+    // a key a little late for its step still catches it (one that starts the pattern gets its step from stretch)
+    const auto w = rhythm.now();
+    if (rhythm.begun())
+        if (w.x < 0.4f && w.level >= 0.02f && ! rhythm.past())
         {
-            cloudL[(size_t) cloudAt] = l[i]; cloudR[(size_t) cloudAt] = r[i];
-            if (++cloudAt >= size) cloudAt = 0;
+            const int k = juce::jlimit (0, 127, note + w.pitch);
+            noteOn (k, juce::jlimit (0.02f, 1.0f, vel * w.level));
+            if (numStruck < (int) struck.size()) struck[(size_t) numStruck++] = k;
         }
-        alive += (to - alive) * speed;
-        wetNow += (amt - wetNow) * 0.0004f;
-        if (! asleep && (untilGrain -= 1.0) <= 0.0)
+}
+
+void LayerBlock::keyUp (int note) noexcept
+{
+    for (int i = 0; i < numKeys; ++i) if (keys[(size_t) i].note == note) { keys[(size_t) i] = keys[(size_t) --numKeys]; break; }
+    if (! (rhythm.on && rhythm.strike)) { noteOff (note); return; }
+    noteOff (note);
+    if (numKeys == 0) letGo();
+}
+
+void LayerBlock::stretch (int from, int n) noexcept
+{
+    if (! rhythm.on) { render (mixL.data() + from, mixR.data() + from, n); rhythm.advance (n); return; }
+    while (n > 0)
+    {
+        const bool fresh = rhythm.entered();
+        const auto w = rhythm.now();
+        if (rhythm.strike)
         {
-            untilGrain = every * (1.0 + 0.6 * scatter * (dice.nextDouble() * 2.0 - 1.0));
-            for (auto& g : grains)
-            {
-                if (g.on) continue;
-                g.on = true; g.age = 0;
-                g.len = juce::jmax (64, (int) (ms0 * 0.001 * sampleRate * (1.0 + 0.5 * scatter * (dice.nextDouble() - 0.5))));
-                const float odd = dice.nextFloat();
-                g.step = step0 * (odd < 0.16f * scatter ? 2.0 : odd < 0.26f * scatter ? 0.5 : 1.0) * (1.0 + 0.004 * scatter * (dice.nextDouble() - 0.5));
-                if (dice.nextFloat() < 0.4f * scatter) g.step = -g.step;
-                double back = 32.0 + reach * dice.nextDouble();
-                // never read past what has been written
-                if (g.step > 0) back = juce::jmax (back, (g.step - (frozen ? 0.0 : 1.0)) * g.len + 32.0);
-                else if (! frozen) back = juce::jmax (32.0, back);
-                back = juce::jmin (back, (double) size - (double) g.len * 1.2 * (std::abs (g.step) + 1.0) - 64.0);
-                g.at = (double) (frozen ? frozenAt : cloudAt) - juce::jmax (32.0, back);
-                const float p = 0.5f + (dice.nextFloat() - 0.5f) * (0.3f + 0.7f * scatter);
-                g.gl = std::sqrt (1.0f - p) * 0.62f; g.gr = std::sqrt (p) * 0.62f;
-                break;
-            }
+            if (fresh) strikeStep (w);
+            else if (numStruck > 0 && rhythm.past()) letGo();
         }
-        float wl = 0, wr = 0;
-        for (auto& g : grains)
-        {
-            if (! g.on) continue;
-            const float x = (float) g.age / (float) g.len;
-            const float w = 0.5f - 0.5f * std::cos (tau * x);
-            double at = g.at; while (at < 0) at += size; while (at >= size) at -= size;
-            const int a = (int) at, b = a + 1 < size ? a + 1 : 0;
-            const float f = (float) (at - a);
-            wl += w * g.gl * (cloudL[(size_t) a] + (cloudL[(size_t) b] - cloudL[(size_t) a]) * f);
-            wr += w * g.gr * (cloudR[(size_t) a] + (cloudR[(size_t) b] - cloudR[(size_t) a]) * f);
-            g.at = at + g.step;
-            if (++g.age >= g.len) g.on = false;
-        }
-        const float wet = wetNow * (frozen ? alive : 1.0f), dry = 1.0f - 0.75f * wetNow * wetNow;
-        l[i] = l[i] * dry + wl * wet; r[i] = r[i] * dry + wr * wet;
+        else if (w.level > 0.02f) stepPitch = (float) w.pitch;     // (a rest keeps the pitch: what still rings doesn't jump)
+        const int m = rhythm.until (n);
+        render (mixL.data() + from, mixR.data() + from, m);
+        if (! rhythm.strike) rhythm.gate (mixL.data() + from, mixR.data() + from, m);
+        rhythm.advance (m);
+        from += m; n -= m;
     }
 }
 
@@ -486,24 +487,6 @@ void LayerBlock::output (juce::AudioBuffer<float>& buffer, int n) noexcept
 {
     float* l = mixL.data(); float* r = mixR.data();
     if (! anyActive()) { liveTime.store (-1.0f, std::memory_order_relaxed); }
-    // the pulse, on the song's beats
-    const float depth = get (pPulse) * 0.01f;
-    const double bpm = RigIo::bpm > 0.0 ? RigIo::bpm : (double) bpmIfFree.load (std::memory_order_relaxed);
-    const double beats = pulseBeats (getChoice (pPulseRate)), perSample = bpm / 60.0 / sampleRate / beats;
-    if (RigIo::ppq >= 0.0) pulsePos = (RigIo::ppq + RigIo::offset * bpm / 60.0 / sampleRate) / beats;
-    if (depth > 0.004f)
-        for (int i = 0; i < n; ++i)
-        {
-            pulsePos += perSample;
-            const float x = (float) (pulsePos - std::floor (pulsePos));
-            const float shape = (1.0f - x) * (1.0f - x) * 1.25f;
-            const float want = 1.0f - depth * (1.0f - juce::jmin (1.0f, shape));
-            pulseNow += (want - pulseNow) * (want > pulseNow ? 0.012f : 0.02f);
-            l[i] *= pulseNow; r[i] *= pulseNow;
-        }
-    else { pulsePos += perSample * n; pulseNow = 1.0f; }
-
-    doCloud (l, r, n);
     doRange (l, r, n);
 
     // width, place, level

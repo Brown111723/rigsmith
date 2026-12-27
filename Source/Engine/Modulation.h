@@ -212,6 +212,7 @@ private:
 /** The Play page: the pad that blends the layers (by hand, or following a drawn path), and eight macros that lean
     the whole sound one way or another without touching the knobs. All of it can be modulated like any block. */
 class LayerBlock;
+class MasterBlock;
 class PlayBlock : public Block
 {
 public:
@@ -323,6 +324,7 @@ private:
     std::array<MacroHit, maxSlots> hits {};
     int numHits = 0, numLayers = 0;
     std::array<LayerBlock*, 4> layers {};
+    MasterBlock* masterSection = nullptr;
     int heldKeys = 0;
     std::array<bool, 128> down {};
     float velNow = 0, wheelNow = 0, pressNow = 0, keyNow = 0.5f;
