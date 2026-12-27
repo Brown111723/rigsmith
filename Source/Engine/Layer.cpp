@@ -123,8 +123,56 @@ juce::String LayerBlock::drawnRef (const std::vector<float>& c)
     return "draw:" + m.toBase64Encoding();
 }
 
+juce::String LayerBlock::cutRef (const juce::String& name, const std::vector<std::vector<float>>& moments)
+{
+    // a byte each: 0 is nothing, then half a dB a step
+    juce::MemoryBlock m;
+    size_t harmonics = 0;
+    for (auto& f : moments) harmonics = juce::jmax (harmonics, juce::jmin ((size_t) 256, f.size()));
+    for (auto& f : moments)
+    {
+        float top = 1.0e-9f; for (auto a : f) top = juce::jmax (top, std::abs (a));
+        for (size_t h = 0; h < harmonics; ++h)
+        {
+            const float db = h < f.size() ? 20.0f * std::log10 (std::abs (f[h]) / top + 1.0e-9f) : -200.0f;
+            const auto b = (juce::uint8) juce::jlimit (0, 255, juce::roundToInt (255.0f + db * 2.0f));
+            m.append (&b, 1);
+        }
+    }
+    return "cut:" + name.replaceCharacter (':', ' ').trim() + ":" + juce::String ((int) harmonics) + ":" + m.toBase64Encoding();
+}
+
+static std::shared_ptr<const Wavetable> readCut (const juce::String& ref)
+{
+    const auto t = juce::StringArray::fromTokens (ref, ":", "");
+    juce::MemoryBlock m;
+    const int harmonics = t.size() == 4 ? t[2].getIntValue() : 0;
+    if (harmonics < 1 || harmonics > 256 || ! m.fromBase64Encoding (t[3])) return nullptr;
+    const int frames = (int) m.getSize() / harmonics;
+    if (frames < 1 || frames > 256) return nullptr;
+    // phases that spread the peaks out, the first few harmonics nearly together so a low note still has a front to it
+    std::vector<float> table (2048); for (int i = 0; i < 2048; ++i) table[(size_t) i] = std::sin (tau * (float) i / 2048.0f);
+    std::vector<std::vector<float>> out ((size_t) frames, std::vector<float> (2048, 0.0f));
+    for (int f = 0; f < frames; ++f)
+        for (int h = 1; h <= harmonics; ++h)
+        {
+            const int b = (juce::uint8) m[(size_t) (f * harmonics + h - 1)];
+            if (b == 0) continue;
+            const float a = std::pow (10.0f, (float) (b - 255) / 40.0f);
+            const int ph = h < 4 ? 0 : (int) ((juce::int64) h * h * 1024 / harmonics) & 2047;
+            for (int i = 0; i < 2048; ++i) out[(size_t) f][(size_t) i] += a * table[(size_t) ((i * h + ph) & 2047)];
+        }
+    return Wavetable::fromFrames (t[1], out);
+}
+
 std::shared_ptr<const Wavetable> LayerBlock::findWave (const juce::String& ref, juce::String& error)
 {
+    if (ref.startsWith ("cut:"))
+    {
+        auto t = readCut (ref);
+        if (t == nullptr) error = "That wave can't be read";
+        return t;
+    }
     if (ref.startsWith ("draw:"))
     {
         juce::MemoryBlock m;
@@ -182,6 +230,7 @@ bool LayerBlock::loadWave (const juce::String& ref, juce::String& error)
 juce::String LayerBlock::waveName() const
 {
     if (waveIs.startsWith ("draw:")) return "My drawing";
+    if (waveIs.startsWith ("cut:")) return waveIs.substring (4).upToFirstOccurrenceOf (":", false, false);
     if (juce::File::isAbsolutePath (waveIs)) return juce::File (waveIs).getFileNameWithoutExtension();
     return waveIs.fromLastOccurrenceOf ("/", false, false);
 }

@@ -313,6 +313,14 @@ static void checkRhythm()
         }
         CHECK (finite && in > 1 && held > 1 && gone < 1.0e-3, "the cloud: grains, a held moment, and quiet after");
     }
+    {
+        // a wave cut from another sound: its harmonics, carried in the reference; anything else is refused
+        const auto ref = LayerBlock::cutRef ("From: a pad", { { 1.0f, 0.5f, 0.0f, 0.25f }, { 0.1f, 1.0f } }); juce::String err;
+        LayerBlock b; const bool loads = b.loadWave (ref, err); std::vector<double> h; if (loads) for (int k = 1; k <= 4; ++k) { double x = 0, y = 0; for (int i = 0; i < 2048; ++i) { x += b.wave()->frame (0)[i] * std::cos (6.283185307 * k * i / 2048); y += b.wave()->frame (0)[i] * std::sin (6.283185307 * k * i / 2048); } h.push_back (std::sqrt (x * x + y * y)); }
+        LayerBlock c; c.fromState (b.toState());
+        CHECK (loads && b.wave()->frames == 2 && std::abs (h[1] / h[0] - 0.5) < 0.03 && h[2] < 0.01 * h[0] && std::abs (h[3] / h[0] - 0.25) < 0.02 && c.waveRef() == ref && b.waveName() == "From  a pad", "a cut wave has the harmonics it was given");
+        CHECK (! c.loadWave ("cut:x:999:1.a", err) && ! c.loadWave ("cut:x", err) && ! c.loadWave ("cut:x:4:rubbish", err) && c.waveRef() == ref, "and a broken one is refused");
+    }
 }
 
 int main (int argc, char** argv)

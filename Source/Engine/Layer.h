@@ -41,7 +41,7 @@ public:
     };
     bool isModel() const noexcept { return getChoice (pSource) == 1; }
 
-    /** The wave: "Category/Name" from the banks, "Basic shapes/Name", a file's path, or a drawing ("draw:..."). */
+    /** The wave: "Category/Name" from the banks, "Basic shapes/Name", a file's path, a drawing ("draw:...") or a cut ("cut:..."). */
     bool loadWave (const juce::String& ref, juce::String& error);
     juce::String waveRef() const { return waveIs; }
     juce::String waveName() const;
@@ -52,6 +52,10 @@ public:
     static std::shared_ptr<const Wavetable> findWave (const juce::String& ref, juce::String& error);
     /** A hand-drawn cycle (any number of points, -1..1) as a reference. */
     static juce::String drawnRef (const std::vector<float>& cycle);
+    /** A wave made out of another sound, as a reference that carries it whole: some moments of the sound, each the
+        strength of its harmonics (any scale). The harmonics' phases are the same in every frame, so moving through the
+        moments is smooth. */
+    static juce::String cutRef (const juce::String& name, const std::vector<std::vector<float>>& moments);
 
     ModelVoice::Settings modelSettings() const noexcept;
     /** Where a note is on its path after t seconds (0..1 across the table). */
