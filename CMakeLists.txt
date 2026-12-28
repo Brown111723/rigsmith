@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(Rigsmith VERSION 0.38.0 LANGUAGES C CXX)
+project(Rigsmith VERSION 0.39.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -127,6 +127,7 @@ target_sources(Rigsmith PRIVATE
     Source/Engine/Layer.cpp
     Source/Engine/Shelves.cpp
     Source/Engine/Preview.cpp
+    Source/Engine/Kin.cpp
     Source/Engine/Rhythm.cpp
     Source/Engine/Master.cpp
     Source/Engine/KeysPatches.cpp
@@ -260,6 +261,7 @@ if(RIGSMITH_TESTS)
     Source/Engine/Layer.cpp
     Source/Engine/Shelves.cpp
     Source/Engine/Preview.cpp
+    Source/Engine/Kin.cpp
     Source/Engine/Rhythm.cpp
     Source/Engine/Master.cpp
         Source/Engine/KeysPatches.cpp
