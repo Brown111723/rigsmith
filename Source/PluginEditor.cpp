@@ -197,6 +197,10 @@ RigsmithEditor::RigsmithEditor (RigsmithProcessor& p)
     header.onRedo = [this] { doUndo (true); };
     header.onRandom = [this] { randomiseRig(); };
     header.onRandomMenu = [this] { showRigRandomMenu(); };
+    header.match.target = [this] { return matchTarget(); };
+    header.match.name = [this] { return matchName (matchTarget()); };
+    header.match.onGo = [this] (float a) { matchTo (matchTarget(), a); };
+    header.match.onMenu = [this] (float a) { showMatchMenu (a); };
     header.onLibrary = [this] { setLibraryVisible (! libraryVisible); };
     header.onMod = [this] { setModVisible (! modVisible); };
     header.onInstrument = [this]
@@ -2014,6 +2018,51 @@ void RigsmithEditor::randomiseRigNow()
     int blocks = 0;
     visitNodes (engine.getRoot(), [&blocks] (Node& n) { if (dynamic_cast<Block*> (&n) != nullptr) ++blocks; });
     showMessage ("New random rig (" + juce::String (blocks) + " blocks) - Ctrl+Z to go back, right-click > Lock to keep a block");
+}
+
+juce::String RigsmithEditor::matchName (const juce::String& to)
+{
+    if (to.startsWith ("open:")) { auto* m = rig::kin::find (to.substring (5).getIntValue()); return m != nullptr ? m->kinName() : juce::String(); }
+    return to.fromFirstOccurrenceOf (":", false, false);
+}
+
+juce::String RigsmithEditor::matchTarget() const
+{
+    const auto& to = processor.matchTo;
+    if (to.isNotEmpty() && matchName (to).isNotEmpty() && (to.startsWith ("open:") || rig::kin::kept().contains (to.substring (5)))) return to;
+    juce::String one; int n = 0;
+    for (auto* m : rig::kin::all()) if (m != &processor && ! m->kinPlaysOnly()) { ++n; one = "open:" + juce::String (m->kinId); }
+    return n == 1 ? one : juce::String();   // only one to choose from
+}
+
+void RigsmithEditor::matchTo (const juce::String& to, float amount)
+{
+    if (busy != nullptr || to.isEmpty()) return;
+    processor.matchTo = to;
+    whileBusy ("Match", "Listening to " + matchName (to) + "...", [this, to, amount]
+    {
+        juce::StringArray what; const auto name = matchName (to); const bool ok = processor.matchWith (to, amount, &what);
+        selectedId.clear(); inspector.setNode (nullptr);
+        showMessage (ok ? "Made to belong with " + name + ". " + what.joinIntoString (". ") : juce::String ("Nothing to match: it is silent, or everything here is locked"));
+    });
+}
+
+void RigsmithEditor::showMatchMenu (float amount)
+{
+    juce::PopupMenu m; const auto now = matchTarget(); juce::Component::SafePointer<RigsmithEditor> sp (this); bool any = false;
+    m.addSectionHeader ("Make this rig belong with");
+    for (auto* o : rig::kin::all())
+        if (o != &processor && ! o->kinPlaysOnly())
+        { any = true; const auto to = "open:" + juce::String (o->kinId); m.addItem (o->kinName(), true, to == now, [sp, to, amount] { if (sp != nullptr) sp->matchTo (to, amount); }); }
+    if (! any) m.addItem ("(no other Synsmith, Kitsmith or Rigsmith is open)", false, false, [] {});
+    if (const auto k = rig::kin::kept(); ! k.isEmpty())
+    {
+        m.addSeparator();
+        for (auto& n : k) m.addItem (n, true, "kept:" + n == now, [sp, n, amount] { if (sp != nullptr) sp->matchTo ("kept:" + n, amount); });
+    }
+    m.addSeparator();
+    m.addItem ("Keep this tone, to match later", [sp] { if (sp != nullptr) { auto& p = sp->processor; sp->showMessage (rig::kin::keep (p.kinSound(), p.engine.presetName) ? "Kept the tone of " + p.engine.presetName : juce::String ("Nothing to keep")); } });
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&header.match).withMinimumWidth (240));
 }
 
 void RigsmithEditor::showRigRandomMenu()

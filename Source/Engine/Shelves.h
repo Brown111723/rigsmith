@@ -34,6 +34,7 @@ juce::String objectName (const LayerBlock&);
 /** "object=War drum;tune=-12;env=Thud;punch=80" or "wave=Metal/Tam Tam Swell;pos=20": onto a layer that is at its defaults.
     Problems: anything that doesn't read. */
 bool read (LayerBlock&, const juce::String& text, juce::StringArray* problems = nullptr);
+inline bool read (LayerBlock& b, const char* text, juce::StringArray* problems = nullptr) { return read (b, juce::String (text), problems); }   // (or a plain text would be taken for the bool above)
 /** A layer as such a line: only what isn't at its default. */
 juce::String write (const LayerBlock&);
 } // namespace rig::shelf

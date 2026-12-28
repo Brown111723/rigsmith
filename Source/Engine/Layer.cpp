@@ -69,7 +69,7 @@ std::vector<ParamSpec> layerSpecs()
     a (pct ("drift", "Analog", 12.0f, 0.0f, 45.0f));
     a (P ("low", "Range low", 20.0f, 20000.0f, 20.0f, "Hz").mid (640.0f).fixed());
     a (P ("high", "Range high", 20.0f, 20000.0f, 20000.0f, "Hz").mid (640.0f).fixed());
-    a (Choice ("modby", "Modulated by", { "Nothing", "Layer 1", "Layer 2", "Layer 3", "Layer 4" }, 0));
+    a (Choice ("modby", "Modulated by", { "Nothing", "Layer 1", "Layer 2", "Layer 3", "Layer 4", "Track A", "Track B" }, 0));
     a (pct ("modamt", "Amount", 25.0f, 5.0f, 60.0f));
     a (P ("voices", "Voices", 1.0f, 16.0f, 8.0f).dec (0).fixed());
     a (Choice ("vmode", "Play", { "Poly", "Mono", "Legato" }, 0));
@@ -273,6 +273,7 @@ juce::String LayerBlock::formatValue (int i, float v) const
 void LayerBlock::randomise (juce::Random& rng, float amount)
 {
     Block::randomise (rng, amount);
+    if (getBase (pModBy) > 4.5f) set (pModBy, 0.0f);   // which track to listen to is never left to chance
 }
 
 ModelVoice::Settings LayerBlock::modelSettings() const noexcept
@@ -341,7 +342,7 @@ void LayerBlock::beginChunk() noexcept
     const int by = getChoice (pModBy);
     if (by > 0 && RigBuses::current != nullptr && by - 1 != slot.load (std::memory_order_relaxed))
     {
-        auto& t = RigBuses::current->layers[(size_t) (by - 1)];
+        auto& t = by > 4 ? RigBuses::current->heard[(size_t) (by - 5)] : RigBuses::current->layers[(size_t) (by - 1)];
         drive = t.data(); driveLen = (int) t.size();
     }
     const float curve = get (pCurve) * 0.01f;

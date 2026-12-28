@@ -323,9 +323,12 @@ static void checkRhythm()
     }
 }
 
+int kinTests();
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (argc > 1 && juce::String (argv[1]) == "--kin") return kinTests();
+    failures += kinTests();
     checkRhythm();
     if (argc > 1 && juce::String (argv[1]) == "--rhythm") return failures == 0 ? 0 : 1;
     // keep the tests' settings away from the real Rigsmith.ini

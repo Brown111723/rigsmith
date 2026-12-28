@@ -9,8 +9,8 @@ namespace rig
     Collapsed (the default) it's a slim bar: click it (or the wave button in the top bar, or M)
     to open it. The bar still shows which sources are busy, with a live meter for each.
 
-    Open - left: the nine sources (3 LFOs, 3 envelopes, the step sequencer, the input level, the
-    input pitch), each a chip with a live trace; drag one onto any knob to route it there.
+    Open - left: the sources (3 LFOs, 3 envelopes, the step sequencer, the input level, the
+    input pitch, and two other tracks, live), each a chip with a live trace; drag one onto any knob to route it there.
     Middle: the selected source's editor - a live picture of what it does and its knobs, which take
     sources too (an envelope speeding up an LFO...). Right: where it goes - every knob it moves,
     with a depth bar, a live meter and a remove button - or, under "All", every routing in the
@@ -47,6 +47,9 @@ private:
     void buildEditor();
     void rebuildRoutes();
     juce::String routesSignature() const;
+    juce::String tracksSignature() const;
+    static bool isRigSource (int);
+    juce::String shownTracks; int sinceTracks = 0;
     float tempoNow() const;
     float levelNow() const;
     void updateWatching();

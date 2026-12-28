@@ -66,14 +66,14 @@ bool Knob::isInterestedInDragSource (const SourceDetails& d)
 {
     if (modEngine == nullptr || ! isModSourceDrag (d.description.toString())) return false;
     const int src = d.description.toString().fromFirstOccurrenceOf (":", false, false).getIntValue();
-    return juce::isPositiveAndBelow (src, ModMatrix::numRigSources) && &modEngine->mods.source (src) != modBlock;   // not onto its own knobs
+    return juce::isPositiveAndBelow (src, ModMatrix::numSources) && &modEngine->mods.source (src) != modBlock;   // not onto its own knobs
 }
 
 void Knob::itemDragEnter (const SourceDetails& d)
 {
     if (modEngine == nullptr) return;
     const int src = d.description.toString().fromFirstOccurrenceOf (":", false, false).getIntValue();
-    if (! juce::isPositiveAndBelow (src, ModMatrix::numRigSources)) return;
+    if (! juce::isPositiveAndBelow (src, ModMatrix::numSources)) return;
     dropHint = "+ " + modEngine->mods.source (src).getName();
     dropColour = modEngine->mods.source (src).getColour();
     repaint();
@@ -87,7 +87,7 @@ void Knob::itemDropped (const SourceDetails& d)
     repaint();
     if (modEngine == nullptr || ! isModSourceDrag (d.description.toString())) return;
     const int src = d.description.toString().fromFirstOccurrenceOf (":", false, false).getIntValue();
-    if (! juce::isPositiveAndBelow (src, ModMatrix::numRigSources)) return;
+    if (! juce::isPositiveAndBelow (src, ModMatrix::numSources)) return;
     const bool bi = modEngine->mods.source (src).isBipolar();
     // start where it's audible but not wild: half the travel (bipolar: a quarter each way)
     const float base = modBlock->getSpecs()[(size_t) modParam].toProportion (modBlock->getBase (modParam));
@@ -152,7 +152,7 @@ void showKnobMenu (Engine& engine, Block& block, const juce::String& target, int
     const auto name = block.getSpecs()[(size_t) param].name;
     m.addSectionHeader (name);
     if (learn) m.addItem (1, "MIDI learn...");
-    for (int s = 0; s < ModMatrix::numRigSources; ++s)
+    for (int s : ModMatrix::rigSources())
     {
         auto& src = engine.mods.source (s);
         if (&src == &block) continue;   // a modulator can't usefully drive its own knobs from here
@@ -175,7 +175,7 @@ void showKnobMenu (Engine& engine, Block& block, const juce::String& target, int
                      [&engine, &block, target, param, learn, sp = juce::Component::SafePointer<juce::Component> (anchor)] (int r)
     {
         if (r == 1 && learn) learn();
-        else if (r >= 100 && r < 100 + ModMatrix::numRigSources)
+        else if (r >= 100 && r < 100 + ModMatrix::numSources)
         {
             const int s = r - 100;
             const bool bi = engine.mods.source (s).isBipolar();
@@ -183,7 +183,7 @@ void showKnobMenu (Engine& engine, Block& block, const juce::String& target, int
             engine.message (engine.mods.source (s).getName() + " now moves " + engine.describeModTarget (target, param));
             juce::ignoreUnused (block);
         }
-        else if (r >= 200 && r < 200 + ModMatrix::numRigSources)
+        else if (r >= 200 && r < 200 + ModMatrix::numSources)
         {
             for (int i = (int) engine.mods.routes.size(); --i >= 0;)
             {

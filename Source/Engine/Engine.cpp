@@ -675,6 +675,7 @@ void Engine::prepare (double sr, int block)
     tuner.prepare (sr);
     polyTuner.prepare (sr);
     keyBuffer.assign ((size_t) blockSize, 0.0f);
+    duckGain.assign ((size_t) juce::jmax (4096, blockSize * 2), 1.0f);
     {
         const juce::ScopedLock sl (lock);
         buses.prepare (blockSize);
@@ -779,6 +780,8 @@ void Engine::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, 
         const bool modOn = tl.isLocked() && mods.isActive();
         if (modOn) mods.resolve (*root);
         const int step = modOn ? juce::jmin (blockSize, 64) : blockSize;
+        const bool hearing = tl.isLocked() && mods.hears();
+        if (hearing) for (int k = 0; k < ModMatrix::numTracks; ++k) mods.track (k).ear.begin (total);
         const double beatsPerSample = mods.hostBpm.load() / 60.0 / sampleRate;
         for (int off = 0; off < total; off += step)
         {
@@ -793,8 +796,27 @@ void Engine::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, 
                 RigKey::data = keyBuffer.data();
                 RigKey::length = len;
             }
+            std::array<const float*, 2> heard {};
+            if (hearing) for (size_t k = 0; k < 2; ++k) if ((int) buses.heard[k].size() >= len) { mods.track ((int) k).ear.read (buses.heard[k].data(), len); heard[k] = buses.heard[k].data(); }
+            if (! hearing && wasHearing) for (auto& h : buses.heard) std::fill (h.begin(), h.end(), 0.0f);
+            wasHearing = hearing;
+            if (duckDb.load() > 0.05f && (int) duckGain.size() >= off + len)
+            {
+                // how loud Track A is, against the loudest it has been lately: no threshold to set
+                const float at = std::exp (-1.0f / (0.0015f * (float) sampleRate)), rel = std::exp (-1.0f / (juce::jmax (10.0f, duckReleaseMs.load()) * 0.001f * (float) sampleRate));
+                const float top = std::exp (-1.0f / (6.0f * (float) sampleRate)), depth = duckDb.load();
+                for (int i = 0; i < len; ++i)
+                {
+                    const float x = heard[0] != nullptr ? std::abs (heard[0][i]) : 0.0f;
+                    duckTop = juce::jmax (x, duckTop * top, 0.01f);
+                    const float to = juce::jmin (1.0f, x / duckTop * 1.4f);
+                    duckEnv = to + (duckEnv - to) * (to > duckEnv ? at : rel);
+                    duckGain[(size_t) (off + i)] = dbToGain (-depth * duckEnv);
+                }
+                duckNow.store (depth * duckEnv);
+            }
             if (modOn && keyed)
-                mods.process (keyBuffer.data(), len, hostPpq >= 0.0 ? hostPpq + off * beatsPerSample : -1.0, &midi, off);
+                mods.process (keyBuffer.data(), len, hostPpq >= 0.0 ? hostPpq + off * beatsPerSample : -1.0, &midi, off, heard);
             RigIo::offset = off;
             RigIo::bpm = mods.hostBpm.load() > 0.0 ? mods.hostBpm.load() : (double) mods.bpm.load();   // no host: our own tempo
             RigIo::ppq = hostPpq >= 0.0 ? hostPpq : -1.0;
@@ -809,6 +831,11 @@ void Engine::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, 
 
     if (tunerMute.load() && tunerActive.load())
         buffer.clear (0, 0, total), buffer.clear (1, 0, total);
+
+    // --- making room for another track
+    if (duckDb.load() > 0.05f && (int) duckGain.size() >= total)
+        for (int i = 0; i < total; ++i) { L[i] *= duckGain[(size_t) i]; R[i] *= duckGain[(size_t) i]; }
+    else { duckEnv = 0; duckNow.store (0.0f); }
 
     // --- output stage: width, balance, master
     {
@@ -892,6 +919,7 @@ void Engine::timerCallback()
     if (tick % 20 == 0) updateAutoSkips();   // models loaded, blocks bypassed...
     if (tick % 3 == 0 && mods.isActive()) mods.analysePitch();
     if (tick % 50 == 0) pruneModRoutes();
+    if (tick % 10 == 0) lookForTracks();
     if (++tick % 10 == 0)
     {
         const int lat = getLatency();
@@ -904,6 +932,29 @@ void Engine::timerCallback()
 }
 
 //==============================================================================
+bool Engine::trackInUse (int which) const
+{
+    if (! mods.track (which).ear.set()) return false;
+    if (which == 0 && duckDb.load() > 0.05f) return true;
+    for (auto& r : mods.routes) if (r.source == ModMatrix::firstTrack + which) return true;
+    std::function<bool (const Node&)> any = [&] (const Node& n)
+    {
+        if (auto* c = dynamic_cast<const Chain*> (&n)) { for (auto& k : c->nodes) if (any (*k)) return true; return false; }
+        if (auto* s = dynamic_cast<const Split*> (&n)) { for (auto& b : s->branches) if (any (*b->chain)) return true; return false; }
+        if (auto* l = dynamic_cast<const LayerBlock*> (&n)) return juce::roundToInt (l->getBase (LayerBlock::pModBy)) == 5 + which;
+        if (auto* o = dynamic_cast<const ObjectBlock*> (&n)) return juce::roundToInt (o->getBase (ObjectBlock::pBy)) == 1 + which;
+        return false;
+    };
+    return any (*root);
+}
+
+void Engine::hearTrack (int which, const juce::String& ref)
+{
+    if (! juce::isPositiveAndBelow (which, ModMatrix::numTracks)) return;
+    { const juce::ScopedLock sl (lock); mods.track (which).ear.listenTo (ref); }
+    lookForTracks();
+}
+
 int Engine::addModRoute (int source, const juce::String& target, int param, float amount)
 {
     if (! juce::isPositiveAndBelow (source, ModMatrix::numSources) || target.isEmpty()) return -1;
@@ -1258,6 +1309,7 @@ std::unique_ptr<Node> Engine::createNode (NodeType type) const
         case NodeType::Layer:     return std::make_unique<LayerBlock>();
         case NodeType::Master:    return std::make_unique<MasterBlock>();
         case NodeType::Cloud:     return std::make_unique<CloudBlock>();
+        case NodeType::Object:    return std::make_unique<ObjectBlock>();
         case NodeType::Plugin: break;
     }
     return nullptr;
@@ -1331,6 +1383,7 @@ std::unique_ptr<Node> Engine::makeNode (NodeType type)
         case NodeType::Layer:     return std::make_unique<LayerBlock>();
         case NodeType::Master:    return std::make_unique<MasterBlock>();
         case NodeType::Cloud:     return std::make_unique<CloudBlock>();
+        case NodeType::Object:    return std::make_unique<ObjectBlock>();
         case NodeType::Plugin: break;
     }
     return nullptr;
@@ -1876,6 +1929,8 @@ juce::ValueTree Engine::getState (bool includeSession) const
         s.setProperty ("outputWidth", outputWidth.load(), nullptr);
         s.setProperty ("ceiling", limiterCeilingDb.load(), nullptr);
         s.setProperty ("limiterRelease", limiterReleaseMs.load(), nullptr);
+        for (int i = 0; i < ModMatrix::numTracks; ++i) if (const auto h = mods.track (i).ear.hears(); h.isNotEmpty()) s.setProperty (i == 0 ? "trackA" : "trackB", h, nullptr);
+        if (duckDb.load() > 0.0f) { s.setProperty ("duck", duckDb.load(), nullptr); s.setProperty ("duckRelease", duckReleaseMs.load(), nullptr); }
         s.setProperty ("presetFile", presetFile.getFullPathName(), nullptr);
         s.setProperty ("dirty", dirty, nullptr);
         v.appendChild (s, nullptr);
@@ -1952,6 +2007,9 @@ void Engine::setState (const juce::ValueTree& v, bool includeSession)
             outputWidth = (float) s.getProperty ("outputWidth", 100.0f);
             limiterCeilingDb = (float) s.getProperty ("ceiling", -0.3f);
             limiterReleaseMs = (float) s.getProperty ("limiterRelease", 60.0f);
+            hearTrack (0, s.getProperty ("trackA").toString()); hearTrack (1, s.getProperty ("trackB").toString());
+            duckDb = (float) s.getProperty ("duck", 0.0f);
+            duckReleaseMs = (float) s.getProperty ("duckRelease", 180.0f);
             presetFile = juce::File (s.getProperty ("presetFile").toString());
             dirty = (bool) s.getProperty ("dirty", false);
         }

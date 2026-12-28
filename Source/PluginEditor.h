@@ -97,6 +97,10 @@ private:
     void setFullScreen (bool);
     bool isFullScreen() const;
     void showRigRandomMenu();
+    static juce::String matchName (const juce::String& to);
+    juce::String matchTarget() const;
+    void matchTo (const juce::String& to, float amount);
+    void showMatchMenu (float amount);
     void randomiseRig();
     void doUndo (bool redo);
     int getIntSetting (const juce::String& key, int def) const;

@@ -35,6 +35,7 @@ Preview Preview::render (const juce::ValueTree& state, int note, double held, do
             ph += inc; ph -= std::floor (ph);
             const float x = at < off ? (float) (0.45 * (2.0 * ph - 1.0)) : 0.0f;
             for (int k = 0; k < 4; ++k) if (k != b.slot.load()) buses.layers[(size_t) k][(size_t) i] = x;
+            buses.heard[0][(size_t) i] = buses.heard[1][(size_t) i] = x;
         }
         buf.clear();
         b.process (buf, 64);

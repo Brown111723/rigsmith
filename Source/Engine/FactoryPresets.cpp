@@ -321,6 +321,17 @@ namespace
             fp ("Held", "Frozen: the last moment, for ever", { { "mix", 70 }, { "size", 600 }, { "scatter", 50 }, { "pitch", 0 }, { "freeze", 1 } }),
         };
 
+        m[NodeType::Object] = {
+            fp ("Sheet of steel", "A plate behind the amp, shaking", { { "kind", 0 }, { "morph", 100 }, { "size", 60 }, { "material", 86 }, { "ring", 3 }, { "note", 40 }, { "chord", 0 }, { "mix", 35 } }),
+            fp ("Low gong", "Slow, dark, blooming", { { "kind", 1 }, { "morph", 100 }, { "size", 85 }, { "material", 74 }, { "ring", 12 }, { "note", 28 }, { "chord", 0 }, { "mix", 40 } }),
+            fp ("Bridge cable", "One huge string answers", { { "kind", 2 }, { "morph", 100 }, { "size", 90 }, { "material", 90 }, { "ring", 8 }, { "note", 28 }, { "chord", 1 }, { "mix", 40 } }),
+            fp ("Strings in E minor", "Open strings that hum along", { { "kind", 2 }, { "morph", 10 }, { "size", 40 }, { "material", 88 }, { "ring", 7 }, { "note", 40 }, { "chord", 3 }, { "mix", 35 } }),
+            fp ("Chains", "Links that rattle when you dig in", { { "kind", 5 }, { "morph", 100 }, { "size", 55 }, { "material", 84 }, { "ring", 1.6f }, { "chaos", 45 }, { "rough", 50 }, { "note", 45 }, { "chord", 0 }, { "mix", 40 } }),
+            fp ("Down the pipe", "Playing into a drain", { { "kind", 4 }, { "morph", 20 }, { "size", 75 }, { "material", 60 }, { "ring", 1.2f }, { "note", 33 }, { "chord", 0 }, { "mix", 45 } }),
+            fp ("War drum skin", "The kick drum hears you", { { "kind", 3 }, { "morph", 90 }, { "size", 80 }, { "material", 25 }, { "ring", 1.0f }, { "body", 60 }, { "note", 28 }, { "chord", 0 }, { "mix", 40 } }),
+            fp ("Only the metal", "Nothing left of the guitar", { { "kind", 0 }, { "morph", 60 }, { "size", 45 }, { "material", 92 }, { "ring", 6 }, { "note", 40 }, { "chord", 2 }, { "mix", 100 } }),
+        };
+
         //--- Delay -----------------------------------------------------------------
         m[NodeType::Delay] = {
             fp ("Slapback", "Rockabilly, country, 50s: one quick repeat", { { "mode", 1 }, { "time", 110 }, { "feedback", 5 }, { "mix", 35 }, { "lowcut", 150 }, { "highcut", 4500 }, { "mod", 10 } }),

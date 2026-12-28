@@ -20,6 +20,22 @@ A standalone Windows guitar rig built around **Neural Amp Modeler**, with a flex
 
 ![A randomised rig: three NAM amps with their cabs in parallel, then delay and shimmer reverb](docs/screenshot-random.png)
 
+## New in 0.40
+
+Rigsmith, [Synsmith](https://github.com/brown111723/synsmith) and [Kitsmith](https://github.com/brown111723/kitsmith) hear
+each other. In [Tracksmith](https://github.com/brown111723/tracksmith), or any host that runs them in one program:
+
+- **Match**, next to the dice: makes the rig belong with another track. Your amp stays. In front of it goes the other sound's
+  kind of dirt; after it, what the other is made of, ringing to your playing, and its room; at the end, an EQ that leaves it
+  space. The left of the button is a hint of it, the right a distant cousin with another amp. One step to undo.
+- **Your tone is a sound too**: Match in Synsmith or Kitsmith makes a bass, a pad or a drum kit out of your guitar's own tone,
+  from what you played last.
+- **Track A and Track B**, two new modulation sources: another track, live. Its loudness or its hits move any knob. From a
+  Kitsmith, one drum by itself.
+- **Make room**: everything here dips while Track A plays. No threshold to set, and it stays when you change the preset.
+- **Resonator**, a new effect: a modelled object that rings to what goes through it - a sheet of steel, a gong, a bridge cable,
+  a chain, a drum skin, a drain - tuned to a note or a chord. Or rung by another track.
+
 ## New in 0.28
 
 - **Synsmith's library: 302 patches** in 13 categories (Industrial & Mechanical, Cinematic & Hybrid, Metal & Heavy Rock,

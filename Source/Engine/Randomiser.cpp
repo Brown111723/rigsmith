@@ -204,7 +204,7 @@ std::unique_ptr<Node> Randomiser::makeRandom (Category cat, const Node* avoid)
     {
         for (auto t : builtInsFor (cat))
             if (! engine.isRandomExcluded (t))
-                cands.push_back ({ t, nullptr, t == NodeType::Comp ? 2.5f : (t == NodeType::Gate || t == NodeType::Limiter ? 0.6f : 1.0f) });
+                cands.push_back ({ t, nullptr, t == NodeType::Comp ? 2.5f : (t == NodeType::Gate || t == NodeType::Limiter ? 0.6f : t == NodeType::Object ? 0.35f : 1.0f) });
         // a bass gets bass drives most of the time
         if (cat == Category::Drive && engine.isBass() && ! engine.isRandomExcluded (NodeType::BassDrive))
             cands.push_back ({ NodeType::BassDrive, nullptr, 8.0f });

@@ -25,6 +25,7 @@ juce::AudioProcessor::BusesProperties RigsmithProcessor::makeBuses (bool keysmit
 RigsmithProcessor::RigsmithProcessor (bool keysmith)
     : AudioProcessor (makeBuses (keysmith))
 {
+    engine.kinMe = static_cast<rig::kin::Member*> (this);
     if (keysmith)
     {
         engine.setKeys (true);
@@ -90,6 +91,8 @@ void RigsmithProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     rig::trace ("prepareToPlay " + juce::String (sampleRate) + " " + juce::String (samplesPerBlock));
     engine.prepare (sampleRate, samplesPerBlock);
+    if (! engine.isKeys()) lately.assign ((size_t) latelySize, 0.0f);
+    latelyAt = latelyLen = 0;
     inputCopy.setSize (rig::RigIo::maxChannels, samplesPerBlock, false, true, false);
     spareOut.setSize (1, samplesPerBlock, false, true, false);
     rig::trace ("prepareToPlay done");
@@ -173,6 +176,18 @@ void RigsmithProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             spareOut.clear();
             outPtrs[(size_t) k] = spareOut.getWritePointer (0);
         }
+    if (! lately.empty() && numIns > 0)
+    {
+        // (only while something is being played)
+        const float* x = inPtrs[(size_t) (engine.inputMode.load() == rig::Engine::Input2 && numIns > 1 ? 1 : 0)];
+        const auto r = juce::FloatVectorOperations::findMinAndMax (x, n);
+        if (juce::jmax (-r.getStart(), r.getEnd()) > 0.004f)
+        {
+            const int at = latelyAt.load (std::memory_order_relaxed);
+            for (int i = 0; i < n; ++i) lately[(size_t) ((at + i) & (latelySize - 1))] = x[i];
+            latelyAt.store ((at + n) & (latelySize - 1)); latelyLen.store (juce::jmin (latelySize, latelyLen.load() + n));
+        }
+    }
     rig::Engine::IoChannels io { inPtrs.data(), numIns, outPtrs.data(), numOuts };
 
     if (mainOuts >= 2 && buffer.getNumChannels() >= 2)
@@ -195,6 +210,23 @@ void RigsmithProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         buffer.applyGain (0, 0, n, 0.5f);
     }
     midi.clear();
+    if (buffer.getNumChannels() > 0) publish (0, buffer.getReadPointer (0), buffer.getReadPointer (juce::jmin (1, buffer.getNumChannels() - 1)), n);
+}
+
+juce::ValueTree RigsmithProcessor::kinSound()
+{
+    const int n = latelyLen.load(), end = latelyAt.load();
+    std::vector<float> in;
+    if (n > 65536 && ! lately.empty()) for (int i = 4096; i < n; ++i) in.push_back (lately[(size_t) ((end - n + i) & (latelySize - 1))]);
+    return rig::match::tone (engine, in, getSampleRate() > 0 ? getSampleRate() : 48000.0);
+}
+
+bool RigsmithProcessor::matchWith (const juce::String& to, float amount, juce::StringArray* what)
+{
+    juce::ValueTree sound; juce::String name, ref;
+    if (to.startsWith ("open:")) { if (auto* m = rig::kin::find (to.fromFirstOccurrenceOf (":", false, false).getIntValue()); m != nullptr && m != this) { sound = m->kinSound(); name = m->kinName(); ref = m->kinRef(); } }
+    else if (to.startsWith ("kept:")) { name = to.fromFirstOccurrenceOf (":", false, false); sound = rig::kin::ofKept (name); }
+    return sound.isValid() && rig::match::make (engine, sound, name, juce::Random::getSystemRandom(), amount, ref, what);
 }
 
 juce::AudioProcessorEditor* RigsmithProcessor::createEditor()
@@ -205,7 +237,8 @@ juce::AudioProcessorEditor* RigsmithProcessor::createEditor()
 
 void RigsmithProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
-    if (auto xml = engine.getState (true).createXml())
+    auto state = engine.getState (true); state.setProperty ("kin", uid(), nullptr);
+    if (auto xml = state.createXml())
         copyXmlToBinary (*xml, dest);
 }
 
@@ -224,6 +257,7 @@ void RigsmithProcessor::setStateInformation (const void* data, int size)
         rig::trace ("skipped restoring the last session (saved as " + keep.getFileName() + ")");
         return;
     }
+    setUid (tree["kin"].toString());
     rig::trace ("restoring session");
     if (juce::MessageManager::getInstance()->isThisTheMessageThread())
     {

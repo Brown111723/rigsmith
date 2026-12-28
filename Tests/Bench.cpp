@@ -762,10 +762,14 @@ std::vector<float> render (Engine& e, NodeType t, const std::vector<float>& valu
     juce::AudioBuffer<float> buf (2, block);
     std::vector<float> out;
     out.reserve (sig.size() * 2);
+    // (Track A plays it an instant late, Track B backwards, for what listens to them)
+    RigBuses buses; buses.prepare (block); const bool listens = t == NodeType::Object;
     for (size_t off = 0; off + (size_t) block <= sig.size(); off += (size_t) block)
     {
         for (int ch = 0; ch < 2; ++ch) buf.copyFrom (ch, 0, sig.data() + off, block);
+        if (listens) { for (int i = 0; i < block; ++i) { const size_t k = off + (size_t) i; buses.heard[0][(size_t) i] = k >= 700 ? sig[k - 700] : 0.0f; buses.heard[1][(size_t) i] = sig[sig.size() - 1 - k]; } RigBuses::current = &buses; }
         n->process (buf, block);
+        RigBuses::current = nullptr;
         for (int i = 0; i < block; ++i) { out.push_back (buf.getSample (0, i)); out.push_back (buf.getSample (1, i)); }
     }
     return out;

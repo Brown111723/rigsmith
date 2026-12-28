@@ -2,11 +2,12 @@
 
 #include "Nodes.h"
 #include "Tuner.h"
+#include "Wire.h"
 
 namespace rig
 {
 /** The kinds of modulation source. */
-enum class ModKind { Lfo = 0, Env, Seq, Level, Pitch, Path, Chaos, Velocity, Wheel, Pressure, Key, Random };
+enum class ModKind { Lfo = 0, Env, Seq, Level, Pitch, Path, Chaos, Velocity, Wheel, Pressure, Key, Random, Track };
 
 /** What every modulator sees on each control tick (at most 64 samples). */
 struct ModContext
@@ -22,6 +23,7 @@ struct ModContext
     // played from MIDI (Synsmith): what the keys are doing
     bool notes = false;             // notes drive this rig: note-ons are the picks, held keys the gate
     bool gate = false;
+    const float* heard[2] {};       // Track A and Track B, live
     float velocity = 0.0f, wheel = 0.0f, pressure = 0.0f, key = 0.5f;
 };
 
@@ -208,6 +210,22 @@ private:
     juce::Random rng;
 };
 
+/** Another track, live: how loud it is, or a fall that starts again each time it hits. */
+class TrackMod : public Modulator
+{
+public:
+    explicit TrackMod (int number);
+    enum Params { pReact = 0, pAttack, pRelease, pFloor, pCeiling, pDepth, pInvert };
+    void tick (const ModContext&) noexcept override;
+    void restart() noexcept override { env = fast = slow = hit = 0; }
+    kin::Ear ear;       // (which track is the project's business, not the preset's: the engine keeps it)
+    std::atomic<float> liveDb { -100.0f };
+
+private:
+    float env = 0, fast = 0, slow = 0, hit = 0;
+    bool rising = false; int wait = 0;
+};
+
 //==============================================================================
 /** The Play page: the pad that blends the layers (by hand, or following a drawn path), and eight macros that lean
     the whole sound one way or another without touching the knobs. All of it can be modulated like any block. */
@@ -261,8 +279,13 @@ public:
     ModMatrix();
 
     static constexpr int numRigSources = 9;    // the guitar rig's: LFOs, envelopes, sequencer, level, pitch
-    static constexpr int numSources = 18;      // and Synsmith's: three paths, chaos, velocity, wheel, pressure, key, random
-    static constexpr int firstPath = 9, chaosSource = 12;
+    static constexpr int numSources = 20;      // and Synsmith's: three paths, chaos, velocity, wheel, pressure, key, random; and two other tracks
+    static constexpr int firstPath = 9, chaosSource = 12, firstTrack = 18, numTracks = 2;
+    /** The sources the guitar rig shows, in order. */
+    static const std::vector<int>& rigSources();
+    TrackMod& track (int i) const noexcept { return static_cast<TrackMod&> (*sources[(size_t) (firstTrack + i)]); }
+    /** Does anything listen to another track? */
+    bool hears() const noexcept { return track (0).ear.set() || track (1).ear.set(); }
     static constexpr int maxRoutes = 64, maxSlots = 320;
     /** The Play page's pad and macros; a route's target "play". */
     PlayBlock play;
@@ -279,7 +302,7 @@ public:
     /** Audio thread, engine lock held: find this callback's targets. */
     void resolve (Node& root) noexcept;
     /** Audio thread: run the sources on this chunk of input and move the knobs. */
-    void process (const float* input, int n, double ppqAtStart, const juce::MidiBuffer* midi = nullptr, int offset = 0) noexcept;
+    void process (const float* input, int n, double ppqAtStart, const juce::MidiBuffer* midi = nullptr, int offset = 0, const std::array<const float*, 2>& heard = {}) noexcept;
     /** Should the engine tick the sources at all (routes, or the panel is watching)? */
     bool isActive() const noexcept { return hasRoutes.load() || watching.load() || notesDrive.load(); }
     /** Notes, not a guitar, drive the modulators (Synsmith). */

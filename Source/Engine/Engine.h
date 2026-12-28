@@ -7,6 +7,7 @@
 #include "TubeAmp.h"
 #include "Voice.h"
 #include "Cab.h"
+#include "Object.h"
 #include "NamBlock.h"
 #include "PluginBlock.h"
 #include "Tuner.h"
@@ -74,6 +75,15 @@ public:
     ModMatrix mods;
     /** Route a source to a knob (a block's id, or ModMatrix::targetFor (n) for a modulator).
         The same source on the same knob just gets the new amount. Returns the route's index. */
+    /** Another track for Track A (0) or Track B (1) to hear (kin::Heard::ref; empty: nobody). Message thread. */
+    void hearTrack (int which, const juce::String& ref);
+    /** Makes room for Track A: everything dips while it plays (dB; 0: off), whatever the sound is. The project's, not the preset's. */
+    std::atomic<float> duckDb { 0.0f }, duckReleaseMs { 180.0f }, duckNow { 0.0f };
+    /** The instrument this engine is in, so it never hears itself. */
+    const void* kinMe = nullptr;
+    /** Something here reacts to Track A (0) or Track B (1): a knob, the room it makes, a layer or a resonator. */
+    bool trackInUse (int which) const;
+    void lookForTracks() { for (int i = 0; i < ModMatrix::numTracks; ++i) mods.track (i).ear.look (kinMe); }
     int addModRoute (int source, const juce::String& target, int param, float amount);
     void removeModRoute (int index);
     void removeModRoutesTo (const juce::String& target, int param);
@@ -406,6 +416,9 @@ private:
     std::array<std::atomic<float>, RigIo::maxChannels> inputPeaks {};
     RigBuses buses;
     double hostPpq = -1.0;
+    bool wasHearing = false;
+    float duckEnv = 0, duckTop = 0;
+    std::vector<float> duckGain;
     bool safeStart = false, firstRun = false;
     juce::String loadHangNotice;
     void pruneModRoutes();

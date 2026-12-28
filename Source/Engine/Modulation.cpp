@@ -27,6 +27,7 @@ namespace
             case ModKind::Pressure: return juce::Colour (0xffa8d0c0);
             case ModKind::Key: return juce::Colour (0xffd0b8a8);
             case ModKind::Random: return juce::Colour (0xffc8a8c8);
+            case ModKind::Track: return n == 1 ? juce::Colour (0xffff8f6b) : juce::Colour (0xff7fd0ff);
         }
         return juce::Colours::grey;
     }
@@ -61,6 +62,7 @@ juce::String Modulator::getName() const
         case ModKind::Pressure: return "Pressure";
         case ModKind::Key: return "Key";
         case ModKind::Random: return "Random";
+        case ModKind::Track: return number == 1 ? "Track A" : "Track B";
     }
     return "MOD";
 }
@@ -81,6 +83,7 @@ juce::String Modulator::describe() const
         case ModKind::Pressure: return "How hard you press the key down";
         case ModKind::Key: return "How high on the keyboard";
         case ModKind::Random: return "Somewhere new with every note";
+        case ModKind::Track: return "Another track, live: its kick can duck this, its playing can open a filter";
     }
     return {};
 }
@@ -470,6 +473,50 @@ void PlayingMod::tick (const ModContext& c) noexcept
 }
 
 //==============================================================================
+TrackMod::TrackMod (int n) : Modulator (ModKind::Track, n, {
+        Choice ("react", "Follows", { "How loud it is", "Its hits" }, 0),
+        P ("attack", "Attack", 0.1f, 500.0f, 3.0f, "ms").mid (15.0f).dec (1),
+        P ("release", "Release", 5.0f, 5000.0f, 180.0f, "ms").mid (250.0f),
+        P ("floor", "Floor", -70.0f, -10.0f, -36.0f, "dB").fixed(),
+        P ("ceiling", "Ceiling", -40.0f, 0.0f, -12.0f, "dB").fixed(),
+        P ("depth", "Depth", 0.0f, 100.0f, 100.0f, "%"),
+        Toggle ("invert", "Invert", false) })
+{ id = "mod:" + juce::String (ModMatrix::firstTrack + n - 1); }
+
+void TrackMod::tick (const ModContext& c) noexcept
+{
+    const float* in = c.heard[getNumber() - 1];
+    const float sr = (float) c.sampleRate;
+    const float att = msCoef (get (pAttack), c.sampleRate, 1), rel = msCoef (get (pRelease), c.sampleRate, 1);
+    const float fa = std::exp (-1.0f / (0.0005f * sr)), fr = std::exp (-1.0f / (0.03f * sr)), sa = std::exp (-1.0f / (0.05f * sr)), sl = std::exp (-1.0f / (0.2f * sr));
+    const float lo = get (pFloor), hi = juce::jmax (lo + 1.0f, get (pCeiling));
+    const bool hits = getChoice (pReact) == 1;
+    for (int i = 0; i < c.numSamples; ++i)
+    {
+        const float x = in != nullptr ? std::abs (in[i]) : 0.0f;
+        env = x + (env - x) * (x > env ? att : rel);
+        fast = x + (fast - x) * (x > fast ? fa : fr);
+        slow = x + (slow - x) * (x > slow ? sa : sl);
+        if (wait > 0) --wait;
+        else if (fast > dbToGain (lo) && fast > slow * 1.8f) { rising = true; wait = (int) (0.06f * sr); }
+        if (hits)
+        {
+            // up at the attack's speed, then straight down again at the release's
+            if (rising) { hit = 1.02f + (hit - 1.02f) * att; if (hit >= 1.0f) { hit = 1.0f; rising = false; } }
+            else hit *= rel;
+        }
+    }
+    const float db = gainToDb (env);
+    liveDb.store (gainToDb (fast));
+    float v = hits ? hit : juce::jlimit (0.0f, 1.0f, (db - lo) / (hi - lo));
+    if (! ear.set()) v = 0.0f;
+    else if (get (pInvert) > 0.5f) v = 1.0f - v;
+    livePos.store (v);
+    publish (v * get (pDepth) * 0.01f, c);
+}
+const std::vector<int>& ModMatrix::rigSources() { static const std::vector<int> v { 0, 1, 2, 3, 4, 5, 6, 7, 8, firstTrack, firstTrack + 1 }; return v; }
+
+//==============================================================================
 namespace
 {
 std::vector<ParamSpec> playSpecs()
@@ -559,6 +606,7 @@ ModMatrix::ModMatrix()
     sources.push_back (std::make_unique<ChaosMod> (1));
     int k = (int) sources.size();
     for (auto kind : { ModKind::Velocity, ModKind::Wheel, ModKind::Pressure, ModKind::Key, ModKind::Random }) sources.push_back (std::make_unique<PlayingMod> (kind, k++));
+    for (int i = 1; i <= numTracks; ++i) sources.push_back (std::make_unique<TrackMod> (i));
     jassert ((int) sources.size() == numSources);
 }
 
@@ -677,7 +725,7 @@ void ModMatrix::resolve (Node& root) noexcept
     });
 }
 
-void ModMatrix::process (const float* in, int n, double ppq, const juce::MidiBuffer* midi, int offset) noexcept
+void ModMatrix::process (const float* in, int n, double ppq, const juce::MidiBuffer* midi, int offset, const std::array<const float*, 2>& heard) noexcept
 {
     const bool notes = notesDrive.load (std::memory_order_relaxed);
     bool noteOn = false;
@@ -725,7 +773,7 @@ void ModMatrix::process (const float* in, int n, double ppq, const juce::MidiBuf
     ModContext c;
     c.sampleRate = sampleRate;
     c.numSamples = n;
-    c.input = in;
+    c.input = in; c.heard[0] = heard[0]; c.heard[1] = heard[1];
     const double host = hostBpm.load (std::memory_order_relaxed);
     c.bpm = host > 0.0 ? host : (double) bpm.load (std::memory_order_relaxed);
     c.ppq = ppq;

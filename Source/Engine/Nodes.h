@@ -34,6 +34,8 @@ enum class NodeType
     Punish, Motion,
     // v0.34: a Synsmith layer (one wavetable or modelled oscillator and everything it needs)
     Layer,
+    // v0.40: a modelled object that rings to what goes through it
+    Object,
     // v0.35: Synsmith's master section, and the grain cloud as an effect
     Master, Cloud,
     // v0.30: Synsmith's synthesis engines (FM, additive, physical models...) in one block
@@ -95,6 +97,7 @@ struct RigBuses
     static constexpr int numBuses = 4;
     struct Bus { juce::AudioBuffer<float> audio; int len = 0; juce::uint64 cycle = 0; };
     std::array<Bus, numBuses> bus;
+    std::array<std::vector<float>, 2> heard;    // Track A and Track B: other tracks, live (the engine fills them each chunk)
     std::array<std::vector<float>, 4> layers;   // Synsmith's layers, for the ones they modulate (a layer earlier in the split: this chunk; later: the last one)
     /** Synsmith's rhythms, where they can follow each other (the layers', then the master's), and what the master page says
         about playing: it holds for every layer. */
@@ -102,7 +105,7 @@ struct RigBuses
     std::array<Pattern, 5> patterns {};
     struct Playing { int mode = -1; float glide = 0, analog = 0, tune = 0; } playing;
     juce::uint64 cycle = 1;
-    void prepare (int maxBlock) { for (auto& b : bus) { b.audio.setSize (2, maxBlock, false, true, false); b.audio.clear(); b.len = 0; b.cycle = 0; } for (auto& l : layers) l.assign ((size_t) maxBlock, 0.0f); }
+    void prepare (int maxBlock) { for (auto& b : bus) { b.audio.setSize (2, maxBlock, false, true, false); b.audio.clear(); b.len = 0; b.cycle = 0; } for (auto& l : layers) l.assign ((size_t) maxBlock, 0.0f); for (auto& h : heard) h.assign ((size_t) maxBlock, 0.0f); }
     static inline thread_local RigBuses* current = nullptr;
 };
 

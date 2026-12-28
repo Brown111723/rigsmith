@@ -18,6 +18,24 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override { if (onDoubleClick) onDoubleClick(); }
 };
 
+/** Match: makes the rig belong with another track's sound. Where it is clicked is how far: left close, right distant. The arrow
+    chooses which. */
+class MatchButton : public juce::Component, public juce::TooltipClient
+{
+public:
+    MatchButton() { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    std::function<juce::String()> target, name;      // what it would match now ("" none), and what that is called
+    std::function<void (float)> onGo, onMenu;
+    void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    void mouseDown (const juce::MouseEvent&) override;
+    juce::String getTooltip() override;
+private:
+    static constexpr float arrow = 20.0f;
+    float amountAt (float x) const { return juce::jlimit (0.0f, 1.0f, (x - 6.0f) / ((float) getWidth() - arrow - 12.0f)); }
+};
+
 /** Top bar: logo, presets, undo/redo, scenes A-D, then icon buttons for randomise,
     tuner, library, full screen and the menu. (In / out gain live on the IN / OUT blocks.) */
 class Header : public juce::Component
@@ -38,6 +56,7 @@ public:
     /** Guitar / Bass: what's plugged in. */
     juce::TextButton instrument;
     std::function<void()> onInstrument;
+    MatchButton match;
     IconButton prev { Icon::Prev, "Previous preset (Page Up)" }, next { Icon::Next, "Next preset (Page Down)" },
                save { Icon::Save, "Save preset (Ctrl+S)" },
                undo { Icon::Undo, "Undo (Ctrl+Z)" }, redo { Icon::Redo, "Redo (Ctrl+Y)" },

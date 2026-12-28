@@ -7,6 +7,36 @@ using namespace theme;
 static const juce::String logoText ("RIGSMITH");
 static juce::Font logoFont() { return display (12.5f, 0.2f); }
 
+void MatchButton::paint (juce::Graphics& g)
+{
+    const auto r = getLocalBounds().toFloat().reduced (0.5f), main = r.withTrimmedRight (arrow), end = r.withLeft (r.getRight() - arrow);
+    const auto m = getMouseXYRelative().toFloat(); const bool over = isMouseOver();
+    g.setColour (card); g.fillRoundedRectangle (r, 6.0f);
+    {
+        juce::Graphics::ScopedSaveState ss (g); juce::Path p; p.addRoundedRectangle (r, 6.0f); g.reduceClipRegion (p);
+        if (over && end.contains (m)) { g.setColour (cardHi); g.fillRect (end); }
+        if (over && main.contains (m)) { g.setColour (cardHi); g.fillRect (main); if (target && target().isNotEmpty()) { g.setColour (teal.interpolatedWith (accent, amountAt (m.x)).withAlpha (0.45f)); g.fillRect (main.withRight (m.x)); } }
+    }
+    g.setColour (border); g.drawRoundedRectangle (r, 6.0f, 1.0f);
+    g.setColour (text); g.setFont (font (13.0f, true)); g.drawText ("Match", main.withTrimmedLeft (4.0f), juce::Justification::centred);
+    const auto c = end.getCentre(); juce::Path q; q.startNewSubPath (c.x - 5, c.y - 2); q.lineTo (c.x - 1, c.y + 2.5f); q.lineTo (c.x + 3, c.y - 2);
+    g.setColour (muted); g.strokePath (q, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+void MatchButton::mouseDown (const juce::MouseEvent& e)
+{
+    const float a = amountAt (e.position.x);
+    if (e.position.x > (float) getWidth() - arrow || e.mods.isPopupMenu()) { if (onMenu) onMenu (0.35f); }
+    else if (target && target().isNotEmpty()) { if (onGo) onGo (a); }
+    else if (onMenu) onMenu (a);
+}
+juce::String MatchButton::getTooltip()
+{
+    if ((float) getMouseXYRelative().x > (float) getWidth() - arrow) return "Which track to match";
+    const auto n = name ? name() : juce::String();
+    return "Make this rig belong with " + (n.isEmpty() ? juce::String ("another track") : n) + ": its dirt, its room, what it is made of ringing to your playing, and an EQ that leaves it space. "
+           "Your amp stays. Left for a hint of it, right for a distant cousin (and another amp). Ctrl+Z undoes it";
+}
+
 Header::Header (Engine& e) : engine (e)
 {
     prev.onClick = [this] { engine.stepPreset (-1); };
@@ -23,6 +53,7 @@ Header::Header (Engine& e) : engine (e)
     instrument.setTooltip ("Guitar or bass: what's plugged in. Bass switches the tuner to a bass tuning, and new cabinets and the dice "
                            "reach for bass cabs and bass drives");
     addAndMakeVisible (instrument);
+    addAndMakeVisible (match);
     random.onRightClick = [this] { if (onRandomMenu) onRandomMenu(); };
     tunerButton.onClick = [this] { if (onTuner) onTuner(); };
     modButton.onClick = [this] { if (onMod) onMod(); };
@@ -203,6 +234,8 @@ void Header::resized()
     if (! engine.isKeys()) { tunerButton.setBounds (r.removeFromRight (bh)); r.removeFromRight (gap); }
     random.setBounds (r.removeFromRight (bh));
     r.removeFromRight (gap);
+    match.setVisible (! engine.isKeys());
+    if (! engine.isKeys()) { match.setBounds (r.removeFromRight (82)); r.removeFromRight (gap); }
     if (! engine.isKeys()) { instrument.setBounds (r.removeFromRight (62).reduced (0, 4)); r.removeFromRight (14); }
 
     // left: logo (full name only if there is room for everything else), presets, undo, scenes

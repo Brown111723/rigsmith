@@ -8,11 +8,49 @@ static juce::CriticalSection& listLock() { static juce::CriticalSection c; retur
 static std::vector<Member*>& list() { static std::vector<Member*> v; return v; }
 static int nextId() { static std::atomic<int> n { 0 }; return ++n; }
 
-Member::Member() : kinId (nextId()) { const juce::ScopedLock sl (listLock()); list().push_back (this); }
-Member::~Member() { const juce::ScopedLock sl (listLock()); auto& v = list(); v.erase (std::remove (v.begin(), v.end(), this), v.end()); }
+Member::Member (juce::StringArray p) : kinId (nextId()), parts (std::move (p)), own (juce::String::toHexString (juce::Random::getSystemRandom().nextInt64()).getLastCharacters (8))
+{
+    for (int i = 0; i < parts.size(); ++i) wires.push_back (Wire::claim());
+    const juce::ScopedLock sl (listLock()); list().push_back (this);
+}
+Member::~Member() { for (int w : wires) Wire::release (w); const juce::ScopedLock sl (listLock()); auto& v = list(); v.erase (std::remove (v.begin(), v.end(), this), v.end()); }
 void Member::setTrack (const juce::String& t) { const juce::ScopedLock sl (lock); track = t; }
 juce::String Member::getTrack() const { const juce::ScopedLock sl (lock); return track; }
 std::vector<Member*> all() { const juce::ScopedLock sl (listLock()); return list(); }
+juce::String Member::uid() const { const juce::ScopedLock sl (lock); return own; }
+void Member::setUid (const juce::String& u) { if (u.isEmpty()) return; const juce::ScopedLock sl (lock); own = u; }
+juce::String Member::kinRef (int part) const { return uid() + "|" + getTrack().replaceCharacter ('|', '/') + "|" + parts[part]; }
+static juce::StringArray words (const juce::String& ref) { auto w = juce::StringArray::fromTokens (ref, "|", ""); while (w.size() < 3) w.add ({}); return w; }
+Member* heardAs (const juce::String& ref, const void* me, int& part)
+{
+    const auto w = words (ref); Member* best = nullptr; int found = 0;
+    for (auto* m : all())
+    {
+        if ((const void*) m == me) continue;
+        // (a copied track has its original's number: its name tells them apart)
+        const bool same = w[0].isNotEmpty() && m->uid() == w[0], named = w[1].isNotEmpty() && m->getTrack().equalsIgnoreCase (w[1]);
+        if (const int s = same && named ? 3 : same ? 2 : named ? 1 : 0; s > found) { best = m; found = s; }
+    }
+    part = best != nullptr ? juce::jmax (0, best->kinParts().indexOf (w[2], true)) : 0;
+    return best;
+}
+juce::String earName (const juce::String& ref)
+{
+    if (ref.isEmpty()) return {};
+    int part = 0; const auto w = words (ref);
+    juce::String t = w[1], p = w[2];
+    if (auto* m = heardAs (ref, nullptr, part)) { t = m->getTrack().isNotEmpty() ? m->getTrack() : m->kinName().upToFirstOccurrenceOf (":", false, false); p = part > 0 ? m->kinParts()[part] : juce::String();
+        // (two on one track, an instrument and a rig after it: which)
+        int same = 0; for (auto* o : all()) same += o->getTrack().isNotEmpty() && o->getTrack() == m->getTrack(); if (same > 1) t += ", " + m->kinName().fromFirstOccurrenceOf (m->getTrack() + ": ", false, false); }
+    if (p == "Everything") p.clear();
+    return (t.isEmpty() ? juce::String ("Another track") : t) + (p.isEmpty() ? juce::String() : " - " + p);
+}
+std::vector<Heard> audible (const void* me)
+{
+    std::vector<Heard> v;
+    for (auto* m : all()) if ((const void*) m != me) for (int i = 0; i < m->kinParts().size(); ++i) v.push_back ({ m->kinRef (i), earName (m->kinRef (i)), m->kinId, i });
+    return v;
+}
 Member* find (int id) { for (auto* m : all()) if (m->kinId == id) return m; return nullptr; }
 
 juce::ValueTree describe (const std::vector<LayerBlock*>& layers, const MasterBlock* section, const std::vector<Block*>& effects)
@@ -70,6 +108,28 @@ std::vector<std::vector<float>> moments (const juce::ValueTree& s, int howMany, 
     }
     const int octave = juce::jlimit (-24, 0, (int) std::floor (low / 12.0f + 0.01f) * 12);
     return moments (l, r, rate, 440.0 * std::exp2 ((48 + octave - 69) / 12.0), howMany, harmonics);
+}
+
+Bands bandsOf (const std::vector<float>& l, const std::vector<float>& r, double rate)
+{
+    constexpr int order = 12, size = 1 << order; juce::dsp::FFT fft (order); std::array<double, numBands> e {}; int frames = 0;
+    std::vector<float> w ((size_t) size * 2);
+    for (size_t at = 0; at + size <= juce::jmin (l.size(), r.size()); at += juce::jmax ((size_t) size, l.size() / 60), ++frames)
+        for (auto* ch : { &l, &r })
+        {
+            std::fill (w.begin(), w.end(), 0.0f); for (int i = 0; i < size; ++i) w[(size_t) i] = (*ch)[at + (size_t) i] * (0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / (float) size));
+            fft.performFrequencyOnlyForwardTransform (w.data(), true);
+            for (int k = 1; k < size / 2; ++k) if (const int b = juce::roundToInt (std::log2 (k * rate / size / 62.5)); b >= 0 && b < numBands) e[(size_t) b] += (double) w[(size_t) k] * w[(size_t) k];
+        }
+    Bands out {}; for (size_t i = 0; i < out.size(); ++i) out[i] = (float) (10.0 * std::log10 (juce::jmax (1.0e-12, e[i] / juce::jmax (1, frames)) / (size * size / 16.0))); return out;
+}
+juce::String bandsText (const Bands& b) { juce::StringArray a; for (float x : b) a.add (juce::String (juce::roundToInt (x))); return a.joinIntoString (" "); }
+Bands bands (const juce::ValueTree& s)
+{
+    if (const auto t = juce::StringArray::fromTokens (s["bands"].toString(), " ", ""); t.size() >= numBands) { Bands b {}; for (int i = 0; i < numBands; ++i) b[(size_t) i] = t[i].getFloatValue(); return b; }
+    constexpr double rate = 24000.0; std::vector<float> l, r;
+    for (auto& t : partsOf (s, "layer")) { const auto p = Preview::render (t, 48, 2.0, 2.0, rate); if (l.empty()) { l = p.l; r = p.r; } else for (size_t i = 0; i < juce::jmin (l.size(), p.l.size()); ++i) { l[i] += p.l[i]; r[i] += p.r[i]; } }
+    return bandsOf (l, r, rate);
 }
 
 juce::String plainName (const juce::String& n) { return n.fromLastOccurrenceOf (": ", false, false).upToFirstOccurrenceOf (" from ", false, false); }

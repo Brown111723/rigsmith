@@ -1,4 +1,5 @@
 #include "ModPanel.h"
+#include "../Engine/Kin.h"
 
 namespace rig
 {
@@ -84,13 +85,12 @@ struct ModPanel::Chip : public juce::Component, public juce::SettableTooltipClie
         auto top = r.reduced (8.0f, 5.0f).removeFromTop (16.0f);
         g.setColour (c);
         g.fillEllipse (top.getX(), top.getCentreY() - 3.5f, 7.0f, 7.0f);
-        g.setColour (text);
-        g.setFont (font (11.5f, true).withExtraKerningFactor (0.05f));
-        g.drawText (m.getName(), top.withTrimmedLeft (12.0f), juce::Justification::centredLeft);
-
         int routes = 0;
         for (auto& rt : owner.engine.mods.routes) routes += rt.source == index;
-        if (routes > 0)
+        g.setColour (routes > 0 && r.getWidth() <= 92.0f ? c : text);
+        g.setFont (font (11.5f, true).withExtraKerningFactor (0.05f));
+        g.drawText (m.getName().replace ("Track ", "TRK "), top.withTrimmedLeft (12.0f), juce::Justification::centredLeft);
+        if (routes > 0 && r.getWidth() > 92.0f)   // (too narrow for a count: its name lights up instead)
         {
             const auto t = juce::String (routes) + juce::String (juce::CharPointer_UTF8 (" \xe2\x86\x92"));
             const float w = (float) juce::GlyphArrangement::getStringWidthInt (font (10.0f, true), t) + 10.0f;
@@ -159,6 +159,8 @@ struct ModPanel::Display : public juce::Component
             case ModKind::Seq:   paintSeq (g, r, dynamic_cast<SeqMod&> (m), c); break;
             case ModKind::Level: paintLevel (g, r, dynamic_cast<LevelMod&> (m), c); break;
             case ModKind::Pitch: paintPitch (g, r, dynamic_cast<PitchMod&> (m), c); break;
+            case ModKind::Track: paintTrack (g, r, dynamic_cast<TrackMod&> (m), c); break;
+            default: break;
         }
     }
 
@@ -311,6 +313,24 @@ struct ModPanel::Display : public juce::Component
         label (g, r.removeFromBottom (12.0f), "in " + (db > -99.0f ? juce::String (db, 0) : juce::String ("-inf")) + " dB   out " + juce::String (juce::roundToInt (m.livePos.load() * 100.0f)) + "%",
                juce::Justification::centredLeft);
     }
+
+    void paintTrack (juce::Graphics& g, juce::Rectangle<float> r, TrackMod& m, juce::Colour c)
+    {
+        const auto who = kin::earName (m.ear.hears());
+        g.setColour (who.isEmpty() ? muted : text); g.setFont (font (13.0f, true));
+        g.drawFittedText (who.isEmpty() ? juce::String ("Choose a track to listen to") : who, r.removeFromTop (18.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+        const auto foot = r.removeFromBottom (12.0f); auto plot = r.withTrimmedTop (4.0f).withTrimmedBottom (6.0f);
+        g.setColour (juce::Colour (0xff1c1d22)); g.fillRoundedRectangle (plot, 3.0f);
+        m.readHistory (hist);
+        juce::Path p; const int n = juce::jmin ((int) hist.size(), 300), from = (int) hist.size() - n;
+        p.startNewSubPath (plot.getX(), plot.getBottom());
+        for (int i = 0; i < n; ++i) p.lineTo (plot.getX() + plot.getWidth() * (float) i / (float) (n - 1), plot.getBottom() - juce::jlimit (0.0f, 1.0f, hist[(size_t) (from + i)]) * (plot.getHeight() - 4.0f));
+        p.lineTo (plot.getRight(), plot.getBottom()); p.closeSubPath();
+        g.setColour (c.withAlpha (0.35f)); g.fillPath (p); g.setColour (c); g.strokePath (p, juce::PathStrokeType (1.4f));
+        const float db = m.liveDb.load();
+        label (g, foot, who.isEmpty() ? juce::String ("a kick, a guitar, a pad...") : ! m.ear.found() ? juce::String ("not here right now") : "in " + (db > -99.0f ? juce::String (db, 0) : juce::String ("-inf")) + " dB", juce::Justification::centredLeft);
+    }
+    std::vector<float> hist;
 
     void paintPitch (juce::Graphics& g, juce::Rectangle<float> r, PitchMod& m, juce::Colour c)
     {
@@ -523,6 +543,8 @@ struct ModPanel::GroupRow : public juce::Component
             case ModKind::Seq:   return juce::String (dynamic_cast<SeqMod&> (m).numSteps()) + " steps  " + m.formatValue (SeqMod::pRate);
             case ModKind::Level: return m.formatValue (LevelMod::pFloor) + " .. " + m.formatValue (LevelMod::pCeiling);
             case ModKind::Pitch: return "glide " + m.formatValue (PitchMod::pGlide);
+            case ModKind::Track: { const auto h = kin::earName (dynamic_cast<TrackMod&> (m).ear.hears()); return h.isEmpty() ? juce::String ("nobody yet") : h; }
+            default: break;
         }
         return {};
     }
@@ -534,7 +556,7 @@ struct ModPanel::GroupRow : public juce::Component
 //==============================================================================
 ModPanel::ModPanel (Engine& e) : engine (e)
 {
-    for (int i = 0; i < ModMatrix::numRigSources; ++i)
+    for (int i : ModMatrix::rigSources())
         addChildComponent (chips.add (new Chip (*this, i)));
     display = std::make_unique<Display> (*this);
     addChildComponent (*display);
@@ -633,7 +655,7 @@ float ModPanel::levelNow() const
 
 void ModPanel::select (int s)
 {
-    if (! juce::isPositiveAndBelow (s, ModMatrix::numRigSources)) return;
+    if (! isRigSource (s)) return;
     selected = s;
     buildEditor();
     rebuildRoutes();
@@ -652,6 +674,34 @@ void ModPanel::buildEditor()
     editorTitle.setColour (juce::Label::textColourId, c);
     editorBlurb.setText (m.describe(), juce::dontSendNotification);
     const auto target = ModMatrix::targetFor (selected);
+
+    if (m.getKind() == ModKind::Track)
+    {
+        // who it listens to
+        const int which = selected - ModMatrix::firstTrack;
+        auto* l = comboLabels.add (new juce::Label ({}, "Listens to")); l->setFont (font (11.0f, true)); l->setColour (juce::Label::textColourId, muted); editor.addAndMakeVisible (l);
+        auto* cb = combos.add (new juce::ComboBox());
+        auto heard = kin::audible (engine.kinMe); shownTracks = tracksSignature();
+        const auto now = engine.mods.track (which).ear.hears(); int part = 0; auto* who = kin::heardAs (now, engine.kinMe, part); int sel = 1;
+        cb->addItem ("Nobody", 1);
+        for (size_t i = 0; i < heard.size(); ++i) { cb->addItem (heard[i].name, (int) i + 2); if (who != nullptr && who->kinId == heard[i].id && part == heard[i].part) sel = (int) i + 2; }
+        if (sel == 1 && now.isNotEmpty()) { sel = (int) heard.size() + 2; cb->addItem (kin::earName (now) + " (not here)", sel); }
+        cb->setSelectedId (sel, juce::dontSendNotification);
+        cb->onChange = [this, cb, heard, which] { const int i = cb->getSelectedId() - 2; if (i < (int) heard.size()) engine.hearTrack (which, i < 0 ? juce::String() : heard[(size_t) i].ref); };
+        editor.addAndMakeVisible (cb); comboParam.push_back (-1);
+        if (which == 0)
+        {
+            auto room = [&] (const juce::String& name, std::atomic<float>& value, float lo, float hi, float mid, const juce::String& unit, const juce::String& tip)
+            {
+                auto* k = knobs.add (new Knob (name, c)); k->slider.setRange (lo, hi, 0.0); k->slider.setSkewFactorFromMidPoint (mid); k->slider.setValue (value.load(), juce::dontSendNotification);
+                k->formatValue = [&value, unit] { return value.load() < 0.05f ? juce::String ("Off") : juce::String (juce::roundToInt (value.load())) + " " + unit; };
+                k->slider.onValueChange = [&value, k] { value = (float) k->slider.getValue(); k->refreshText(); };
+                k->slider.setTooltip (tip); k->refreshText(); editor.addAndMakeVisible (k); knobParam.push_back (-1);
+            };
+            room ("Make room", engine.duckDb, 0.0f, 36.0f, 10.0f, "dB", "Everything here dips this far each time Track A plays: a kick through a wall of guitars. It stays when you change the preset");
+            room ("Back in", engine.duckReleaseMs, 20.0f, 2000.0f, 200.0f, "ms", "How long it takes to come back up");
+        }
+    }
 
     for (int i = 0; i < m.numParams(); ++i)
     {
@@ -699,6 +749,9 @@ void ModPanel::buildEditor()
     resized();
 }
 
+bool ModPanel::isRigSource (int s) { const auto& v = ModMatrix::rigSources(); return std::find (v.begin(), v.end(), s) != v.end(); }
+juce::String ModPanel::tracksSignature() const { juce::String s; for (auto& h : kin::audible (engine.kinMe)) s << h.name << "/"; for (int i = 0; i < ModMatrix::numTracks; ++i) s << engine.mods.track (i).ear.hears() << "/"; return s; }
+
 juce::String ModPanel::routesSignature() const
 {
     juce::String s;
@@ -725,7 +778,7 @@ void ModPanel::rebuildRoutes()
     const int w = juce::jmax (10, routesView.getWidth() - 8);
     if (allRoutes)
     {
-        for (int s = 0; s < ModMatrix::numRigSources; ++s)
+        for (int s : ModMatrix::rigSources())
         {
             bool any = false;
             for (auto& r : routes) any |= r.source == s;
@@ -786,13 +839,14 @@ void ModPanel::timerCallback()
     // knobs follow MIDI, presets, undo
     auto& m = engine.mods.source (selected);
     for (size_t i = 0; i < knobParam.size(); ++i)
-        if (! knobs[(int) i]->slider.isMouseButtonDown() && knobs[(int) i]->slider.getValue() != m.getBase (knobParam[i]))
+        if (knobParam[i] >= 0 && ! knobs[(int) i]->slider.isMouseButtonDown() && knobs[(int) i]->slider.getValue() != m.getBase (knobParam[i]))
         {
             knobs[(int) i]->slider.setValue (m.getBase (knobParam[i]), juce::dontSendNotification);
             knobs[(int) i]->refreshText();
         }
+    if (m.getKind() == ModKind::Track && ++sinceTracks > 30) { sinceTracks = 0; if (tracksSignature() != shownTracks && ! combos[0]->isPopupActive()) { buildEditor(); return; } }
     for (size_t i = 0; i < comboParam.size(); ++i)
-        if (combos[(int) i]->getSelectedItemIndex() != juce::roundToInt (m.getBase (comboParam[i])))
+        if (comboParam[i] >= 0 && combos[(int) i]->getSelectedItemIndex() != juce::roundToInt (m.getBase (comboParam[i])))
             combos[(int) i]->setSelectedItemIndex (juce::roundToInt (m.getBase (comboParam[i])), juce::dontSendNotification);
     for (size_t i = 0; i < toggleParam.size(); ++i)
         toggles[(int) i]->setToggleState (m.getBase (toggleParam[i]) > 0.5f, juce::dontSendNotification);
@@ -861,7 +915,7 @@ void ModPanel::paint (juce::Graphics& g)
             return;
         }
         // each busy source: a dot, its name, a live meter, how many knobs it moves
-        for (int s = 0; s < ModMatrix::numRigSources; ++s)
+        for (int s : ModMatrix::rigSources())
         {
             int n = 0;
             for (auto& r : routes) n += r.source == s;
@@ -925,18 +979,18 @@ void ModPanel::resized()
     }
     r.removeFromBottom (10);
 
-    // left: the sources, 3 x 3
-    chipsArea = r.removeFromLeft (juce::jlimit (240, 320, getWidth() / 4));
+    // left: the sources, three rows
+    chipsArea = r.removeFromLeft (juce::jlimit (264, 420, getWidth() * 26 / 100));
     {
         const int gap = 6;
-        const int cw = (chipsArea.getWidth() - 2 * gap) / 3, ch = (chipsArea.getHeight() - 2 * gap) / 3;
+        const int cw = (chipsArea.getWidth() - 3 * gap) / 4, ch = (chipsArea.getHeight() - 2 * gap) / 3;
         for (int i = 0; i < chips.size(); ++i)
-            chips[i]->setBounds (chipsArea.getX() + (i % 3) * (cw + gap), chipsArea.getY() + (i / 3) * (ch + gap), cw, ch);
+            chips[i]->setBounds (chipsArea.getX() + (i % 4) * (cw + gap), chipsArea.getY() + (i / 4) * (ch + gap), cw, ch);
     }
     r.removeFromLeft (20);
 
     // right: where it goes
-    routesArea = r.removeFromRight (juce::jlimit (300, 420, getWidth() * 3 / 10));
+    routesArea = r.removeFromRight (juce::jlimit (250, 420, getWidth() * 25 / 100));
     {
         auto s = routesArea;
         auto tabs = s.removeFromTop (24);
@@ -957,7 +1011,7 @@ void ModPanel::resized()
     editorBlurb.setBounds (titleRow);
     e.removeFromTop (6);
     auto& m = engine.mods.source (selected);
-    const int dw = juce::jlimit (170, m.getKind() == ModKind::Seq ? 300 : 240, e.getWidth() * 2 / 5);
+    const int dw = juce::jlimit (150, m.getKind() == ModKind::Seq ? 300 : 240, e.getWidth() * (m.getKind() == ModKind::Track ? 30 : 36) / 100);
     display->setBounds (e.removeFromLeft (dw));
     e.removeFromLeft (14);
     editor.setBounds (e);
@@ -981,7 +1035,9 @@ void ModPanel::resized()
         t->setBounds (cell.withTrimmedTop (16).removeFromTop (24));
     }
     c.removeFromTop (6);
-    const int n = knobs.size();
+    // (another track's: the finer ones only where there is room to read them)
+    const int n = m.getKind() == ModKind::Track ? juce::jmin (knobs.size(), juce::jmax (4, c.getWidth() / 66)) : knobs.size();
+    for (int i = 0; i < knobs.size(); ++i) knobs[i]->setVisible (i < n);
     if (n > 0)
     {
         const int kw = juce::jmin (88, c.getWidth() / n);

@@ -16,7 +16,7 @@ static const std::pair<NodeType, const char*> typeNames[] = {
     { NodeType::Amp, "amp" }, { NodeType::AcousticBody, "acousticbody" }, { NodeType::AcousticPre, "acousticpre" },
     { NodeType::VoiceStrip, "voicestrip" }, { NodeType::DeEsser, "deesser" }, { NodeType::PitchCorrect, "pitchcorrect" },
     { NodeType::Harmonizer, "harmonizer" }, { NodeType::TubeAmp, "tubeamp" }, { NodeType::Send, "send" }, { NodeType::Return, "return" }, { NodeType::Synth, "synth" }, { NodeType::Sampler, "sampler" },
-    { NodeType::Punish, "punish" }, { NodeType::Motion, "motion" }, { NodeType::Engine, "engine" }, { NodeType::Layer, "layer" }, { NodeType::Master, "synmaster" }, { NodeType::Cloud, "cloud" }
+    { NodeType::Punish, "punish" }, { NodeType::Motion, "motion" }, { NodeType::Engine, "engine" }, { NodeType::Layer, "layer" }, { NodeType::Master, "synmaster" }, { NodeType::Cloud, "cloud" }, { NodeType::Object, "object" }
 };
 
 const std::vector<NodeType>& sourceTypes()
@@ -34,7 +34,7 @@ const std::vector<std::pair<juce::String, std::vector<NodeType>>>& builtInGroups
         { "Bass",           { NodeType::BassDrive } },
         { "EQ & Filter",    { NodeType::Eq, NodeType::Wah } },
         { "Modulation",     { NodeType::Chorus, NodeType::Flanger, NodeType::Phaser, NodeType::Tremolo, NodeType::Vibe, NodeType::Rotary, NodeType::Motion } },
-        { "Delay & Reverb", { NodeType::Delay, NodeType::Reverb, NodeType::Cloud } },
+        { "Delay & Reverb", { NodeType::Delay, NodeType::Reverb, NodeType::Cloud, NodeType::Object } },
         { "Pitch",          { NodeType::Pitch } },
         { "Acoustic & Vocal", { NodeType::AcousticBody, NodeType::AcousticPre, NodeType::VoiceStrip, NodeType::DeEsser, NodeType::PitchCorrect, NodeType::Harmonizer } },
         { "Utility",        { NodeType::Tuner, NodeType::Analyzer, NodeType::Gain } },
@@ -91,6 +91,7 @@ juce::String builtInMenuName (NodeType t)
         case NodeType::Layer:     return "Synsmith layer (a wave or a modelled object)";
         case NodeType::Master:    return "Synsmith master (dirt, filter, tape, glue, rhythm)";
         case NodeType::Cloud:     return "Cloud (grains, freeze)";
+        case NodeType::Object:    return "Resonator (a plate, a bell, strings... that rings to it)";
         default:                  return "Block";
     }
 }
@@ -136,6 +137,7 @@ juce::String builtInBlurb (NodeType t)
         case NodeType::Tremolo:   return "Volume or harmonic tremolo";
         case NodeType::Vibe:      return "Throbbing Uni-Vibe swirl";
         case NodeType::Rotary:    return "Leslie horn and drum";
+        case NodeType::Object:    return "Your playing sets a modelled object ringing: a sheet of steel, a gong, a bridge cable, a chain. Or another track does";
         case NodeType::Cloud:     return "Scatters what it hears into grains: a haze, a shimmer, a frozen moment";
         case NodeType::Delay:     return "Digital, tape, ping-pong, dual";
         case NodeType::Reverb:    return "Room, hall, plate, spring, shimmer";
@@ -239,6 +241,7 @@ Category categoryForBuiltIn (NodeType t)
         case NodeType::Synth: case NodeType::Sampler: case NodeType::Engine: case NodeType::Layer:     return Category::Source;
         case NodeType::Master:    return Category::Utility;
         case NodeType::Cloud:     return Category::Delay;
+        case NodeType::Object:    return Category::Reverb;
     }
     return Category::Other;
 }

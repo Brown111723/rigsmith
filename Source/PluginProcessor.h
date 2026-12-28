@@ -1,8 +1,11 @@
 #pragma once
 
 #include "Engine/Engine.h"
+#include "Engine/Kin.h"
+#include "Engine/RigMatch.h"
 
 class RigsmithProcessor : public juce::AudioProcessor,
+                          public rig::kin::Member,
                           private juce::AudioProcessorParameter::Listener
 {
 public:
@@ -38,6 +41,16 @@ public:
 
     rig::Engine engine;
 
+    /** The track's name, when the host says, and the rig that is on it. */
+    juce::String kinName() const override { return (getTrack().isNotEmpty() ? getTrack() : "Rigsmith " + juce::String (kinId)) + ": " + engine.presetName; }
+    /** The tone as something the others can match (RigMatch.h): cut from the last few seconds played. */
+    juce::ValueTree kinSound() override;
+    void updateTrackProperties (const TrackProperties& t) override { setTrack (t.name.value_or (juce::String())); }
+    /** What the Match button matches: "" nothing yet, "open:<id>" or "kept:<name>". */
+    juce::String matchTo;
+    /** Match: the rig belongs with it (RigMatch.h). what: what was done. */
+    bool matchWith (const juce::String& to, float amount, juce::StringArray* what = nullptr);
+
     juce::AudioProcessorEditor* createEditor() override;
 
 private:
@@ -47,6 +60,9 @@ private:
 
     juce::AudioParameterChoice* sceneParam = nullptr;
     int lastHostScene = -1000;   // the audio thread's view of the Scene parameter
+    // the last few seconds that were played, as they came in
+    static constexpr int latelySize = 1 << 18;
+    std::vector<float> lately; std::atomic<int> latelyAt { 0 }, latelyLen { 0 };
     juce::AudioProcessLoadMeasurer loadMeasurer;
     juce::AudioBuffer<float> inputCopy, spareOut;   // every input channel; a place for switched-off outputs to go
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
