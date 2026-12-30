@@ -20,6 +20,12 @@ A standalone Windows guitar rig built around **Neural Amp Modeler**, with a flex
 
 ![A randomised rig: three NAM amps with their cabs in parallel, then delay and shimmer reverb](docs/screenshot-random.png)
 
+## New in 0.42
+
+- For the family: `Engine/Judge.h`, the ears of Synsmith's and Kitsmith's dice (punch, hiss, dullness, movement, and what you have liked).
+- Samples: a long note that swells and fades is a tone, not a hit or a loop. Folders are listened to again once.
+- Motion's convolutions are handed over safely between threads.
+
 ## New in 0.40
 
 Rigsmith, [Synsmith](https://github.com/brown111723/synsmith) and [Kitsmith](https://github.com/brown111723/kitsmith) hear

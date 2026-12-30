@@ -399,6 +399,7 @@ private:
     void restore (const juce::ValueTree&);
     std::vector<juce::ValueTree> undoStack, redoStack;
     int undoSuppress = 0;
+    bool unseen = false;       // made backstage (Backstage.h)
     void prepareNode (Node&);
     void announceDeletion (Node&);
     std::unique_ptr<Node> extract (const juce::String& id, Location* where = nullptr);

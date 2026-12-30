@@ -99,7 +99,9 @@ jobs:
 
       # one download per build (the installer), kept 3 days: GitHub's free plan stores 500 MB of artifacts
       # (tagged releases still get both the zip and the installer)
+      # (a release doesn't use that storage)
       - uses: actions/upload-artifact@v6
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
           name: Rigsmith-Windows
           path: dist/*.exe

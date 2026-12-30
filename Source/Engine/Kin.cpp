@@ -1,5 +1,6 @@
 #include "Kin.h"
 #include "Preview.h"
+#include "Backstage.h"
 #include <juce_dsp/juce_dsp.h>
 
 namespace rig::kin
@@ -10,6 +11,7 @@ static int nextId() { static std::atomic<int> n { 0 }; return ++n; }
 
 Member::Member (juce::StringArray p) : kinId (nextId()), parts (std::move (p)), own (juce::String::toHexString (juce::Random::getSystemRandom().nextInt64()).getLastCharacters (8))
 {
+    if (backstage) return;
     for (int i = 0; i < parts.size(); ++i) wires.push_back (Wire::claim());
     const juce::ScopedLock sl (listLock()); list().push_back (this);
 }

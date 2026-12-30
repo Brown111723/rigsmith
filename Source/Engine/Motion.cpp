@@ -288,6 +288,8 @@ struct MotionBlock::Shared
     std::atomic<double> rate { 48000.0 };
     std::atomic<int> wanted { 0 }, built { -1 };    // a count: wanted moves on whenever the request changes
     std::atomic<bool> loaded { false };
+    // a new one, left at the door for whoever plays the convolution to take in (it may only be touched from one thread)
+    juce::SpinLock door; juce::AudioBuffer<float> fresh; double freshRate = 48000; bool waiting = false;
 };
 
 namespace
@@ -321,8 +323,7 @@ private:
                 const int want = s->wanted.load();
                 if (want == s->built.load()) continue;
                 auto ir = MotionBlock::makeImpulse (s->ir.load(), s->size.load(), s->tone.load(), s->reverse.load(), (double) s->bpm.load(), s->rate.load());
-                s->conv.loadImpulseResponse (std::move (ir), s->rate.load(), juce::dsp::Convolution::Stereo::yes,
-                                             juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::yes);
+                { const juce::SpinLock::ScopedLockType sl (s->door); std::swap (s->fresh, ir); s->freshRate = s->rate.load(); s->waiting = true; }
                 s->built = want;
                 s->loaded = true;
                 if (threadShouldExit()) return;
@@ -707,6 +708,11 @@ void MotionBlock::space (juce::AudioBuffer<float>& b, int n) noexcept
     // the wet: the convolution of what reaches Space
     for (int c = 0; c < 2; ++c) wet.copyFrom (c, 0, b, c, 0, n);
     juce::dsp::AudioBlock<float> blk (wet.getArrayOfWritePointers(), 2, (size_t) n);
+    if (const juce::SpinLock::ScopedTryLockType sl (s.door); sl.isLocked() && s.waiting)
+    {
+        s.waiting = false;
+        s.conv.loadImpulseResponse (std::move (s.fresh), s.freshRate, juce::dsp::Convolution::Stereo::yes, juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::yes);
+    }
     s.conv.process (juce::dsp::ProcessContextReplacing<float> (blk));
     // the pre-delay: a ring after the convolution (moving it never rebuilds the IR)
     const int mask = (int) preRing[0].size() - 1;

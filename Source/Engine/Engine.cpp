@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "Backstage.h"
 #include "Engines.h"
 #include "Layer.h"
 #include "Master.h"
@@ -134,6 +135,13 @@ bool Engine::moveSettingsTo (const juce::File& target)
 
 Engine::Engine() : root (std::make_unique<Chain>())
 {
+    if (backstage)
+    {
+        // one that is only being tried out: no settings, no plug-in list, no timer
+        unseen = true;
+        for (auto& s : scenes) s = captureScene();
+        return;
+    }
     trace ("engine: start");
     juce::PropertiesFile::Options o;
     o.applicationName = "Rigsmith";
@@ -169,6 +177,7 @@ Engine::Engine() : root (std::make_unique<Chain>())
 Engine::~Engine()
 {
     stopTimer();
+    if (unseen) return;
     saveCaptureCache();
     knownPlugins.removeChangeListener (this);
 }
@@ -300,6 +309,7 @@ static constexpr const char* skippedSection = "Skipped Plug-ins";
 
 void Engine::setupPluginScanning (bool standalone)
 {
+    if (unseen) return;
     // a plug-in that crashed the last in-process scan is still written down as "Scanning": skip it from now on
     const auto crashed = ini.get ("Plug-ins", "Scanning").trim();
     if (crashed.isNotEmpty())

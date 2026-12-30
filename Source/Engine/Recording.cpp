@@ -175,8 +175,12 @@ RecordingFacts Recording::listen (const juce::AudioBuffer<float>& data, double r
         }
     }
 
+    // how often it jumps, and for how long it is loud: a note that swells and fades is neither a loop nor a hit
+    int jumps = 0; double loudFor = 0;
+    { const int w = juce::jmax (2, (int) (0.05 * rate / hop)); std::vector<float> e; for (int i = 0; i + w <= frames; i += w / 2) { float s = 0; for (int k = 0; k < w; ++k) s += power[(size_t) (i + k)]; e.push_back (10.0f * std::log10 (s / (float) w + 1.0e-10f)); } float t = -200; for (float v : e) t = juce::jmax (t, v); int a = -1, b = -1; for (int i = 0; i < (int) e.size(); ++i) { if (i > 0 && e[(size_t) i] > t - 40 && e[(size_t) i] - e[(size_t) i - 1] > 4) ++jumps; if (e[(size_t) i] > t - 20) { if (a < 0) a = i; b = i; } } loudFor = (b - a) * (w / 2) * hop / rate; }
+    if (named <= 0 && ! saysLoop && sure && f.seconds > 4.0 && jumps < 0.3 * f.seconds) { f.bpm = 0; f.beats = 0; f.loop = f.begin = 0; }
     double all = 0, late = 0; for (int i = 0; i < frames; ++i) { all += power[(size_t) i]; if (i > frames * 6 / 10) late += power[(size_t) i]; }
-    const bool dies = late < all * 0.1;
+    const bool dies = late < all * 0.1 && ! (sure && ! saysHit && loudFor > 5.2);
     if (f.bpm > 0 && ! (saysHit && dies && ! many)) f.kind = says ({ "pulse" }) || (sure && ! says ({ "drum", "kick", "perc", "snare", "tom", "hat" })) ? RecordingFacts::Pulse : RecordingFacts::Loop;
     else if (saysHit || f.seconds < 0.9 || dies) { f.kind = RecordingFacts::Hit; f.bpm = 0; f.beats = 0; f.loop = f.begin = 0; }
     else f.kind = many && saysLoop ? RecordingFacts::Loop : sure ? RecordingFacts::Tone : RecordingFacts::Noise;
@@ -300,7 +304,7 @@ void SoundFolder::save() const
             list.add (juce::var (o));
         }
     }
-    auto* o = new juce::DynamicObject(); o->setProperty ("v", 1); o->setProperty ("folder", at); o->setProperty ("sounds", list); const juce::var all (o);
+    auto* o = new juce::DynamicObject(); o->setProperty ("v", 2); o->setProperty ("folder", at); o->setProperty ("sounds", list); const juce::var all (o);
     home().getParentDirectory().createDirectory(); home().replaceWithText (juce::JSON::toString (all, true));
 }
 void SoundFolder::load()
@@ -315,5 +319,7 @@ void SoundFolder::load()
         entries.push_back (std::move (e));
     }
     found = (int) entries.size();
+    // (sorted by an older pair of ears: listened to again, in the background)
+    if ((int) v["v"] < 2 && ! entries.empty()) { for (auto& e : entries) e.changed = 0; rescan(); }
 }
 } // namespace rig

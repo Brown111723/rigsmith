@@ -1,4 +1,5 @@
 // Headless smoke tests for the Rigsmith engine. Build with -DRIGSMITH_TESTS=ON.
+#include "Engine/Judge.h"
 #include "Engine/Layer.h"
 #include "Engine/Master.h"
 #include "Engine/Engine.h"
@@ -336,6 +337,12 @@ int main (int argc, char** argv)
         SoundFolder::home() = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("listen.json"); SoundFolder::home().deleteFile(); auto& f = SoundFolder::get(); const auto t0 = juce::Time::getMillisecondCounterHiRes(); f.choose (juce::File (juce::String::fromUTF8 (argv[2]))); f.wait (600000);
         for (auto& e : f.all()) std::cout << RecordingFacts::kindNames()[e.facts.kind].paddedRight (' ', 7) << e.facts.about().paddedRight (' ', 26) << juce::String (juce::roundToInt (e.facts.bright)).paddedRight (' ', 7) << juce::String (e.facts.seconds, 2).paddedRight (' ', 8) << e.name << std::endl;
         std::cout << f.count() << " sounds in " << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) * 0.001, 1) << " s" << std::endl; return 0;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "--judge")
+    {
+        // what the dice's ears make of some files
+        for (int i = 2; i < argc; ++i) { juce::String err; const auto r = Recording::find (juce::File::getCurrentWorkingDirectory().getChildFile (argv[i]).getFullPathName(), err); if (r == nullptr) continue; const auto t = judge::Traits::of (r->data.getReadPointer (0), r->data.getReadPointer (1), r->data.getNumSamples(), r->rate); std::cout << juce::String (judge::score (t, judge::Job::Beat), 0) << " / " << juce::String (judge::score (t, judge::Job::Held), 0) << "  " << t.text() << "  " << r->name << std::endl; }
+        return 0;
     }
     if (argc > 1 && juce::String (argv[1]) == "--recordings") return runRecordingTests();
     failures += kinTests(); failures += runRecordingTests();
@@ -871,7 +878,7 @@ int main (int argc, char** argv)
                 const auto name = EngineBlock::engineNames()[eng];
                 const double rms = std::sqrt (sum / (300.0 * 512.0));
                 std::printf ("    %-20s rms %.4f peak %.3f\n", name.toRawUTF8(), rms, pk);
-                if (! finite || pk > 1.5f) wild << name << " ";
+                if (! finite || pk > 2.0f) wild << name << " ";     // (three voices whose phases are random every time)
                 else if (rms < 0.002) quiet << name << " ";
             }
             CHECK (quiet.isEmpty() && wild.isEmpty(), "all " + juce::String (EngineBlock::numEngines) + " synthesis engines play (silent: " + quiet + "; broken or clipping: " + wild + ")");
