@@ -4,13 +4,15 @@
 #include "Model.h"
 #include "Rhythm.h"
 #include "Dirt.h"
+#include "Recording.h"
 
 namespace rig
 {
-/** One layer of a Synsmith sound: one oscillator - a wavetable, or a modelled object (Model.h) - and everything
+/** One layer of a Synsmith sound: one oscillator - a wavetable, a modelled object (Model.h) or a recording (Recording.h) - and everything
     that belongs to it, in three groups that are the three things a sound has:
 
       timbre     the wave (position, bend, fold, harmonics, unison...) or the object (size, material, strike...)
+                 or the recording (how it is played: whole, looped, stretched, in grains, in slices)
       amplitude  its loudness: an ADSR, punch, a pulse in time, width and place
       frequency  the filter with its own ADSR, tuning, drift, and the range of frequencies the layer keeps
 
@@ -21,13 +23,13 @@ class LayerBlock : public NoteBlock
 public:
     LayerBlock();
     juce::String getName() const override { return "Layer"; }
-    juce::String getDetail() const override { return isModel() ? ModelVoice::kindNames()[getChoice (pKind)] : waveName(); }
+    juce::String getDetail() const override { return isModel() ? ModelVoice::kindNames()[getChoice (pKind)] : isSample() ? sampleName() : waveName(); }
     Visual getVisual() const override { return Visual::Wavetable; }
     std::vector<int> cardParams() const override { return { pPos, pFCut, pAAtk, pARel }; }
 
     enum
     {
-        pSource,                                                             // Wave / Model
+        pSource,                                                             // Wave / Model / Sample
         pPos, pBendW, pFold, pHarm, pUni, pDet, pSpread, pNoise,             // the wave
         pPathA, pPathB, pPathC, pPathD, pPathTime, pPathMode,                // the path a note takes across it
         pKind, pMorph, pSize, pMat, pStiff, pRing, pBody, pForce, pRough, pChaos,   // the object
@@ -37,9 +39,25 @@ public:
         pTune, pDrift, pLow, pHigh,
         pModBy, pModAmt,
         pVVoices, pVMode, pVGlide, pVBend, pVLevel,
-        pRhythm, numLayerParams = pRhythm + RhythmIds::count
+        pRhythm,
+        // the recording (after the rhythm, so everything before keeps its number)
+        pSMode = pRhythm + RhythmIds::count, pSStart, pSEnd, pSPos, pSGrain, pSScatter, pSDensity, pSSpeed, pSRev, pSWave, pSKeys,
+        numLayerParams
     };
+    enum SampleMode { Whole, Looped, Stretched, Grains, Slices };
     bool isModel() const noexcept { return getChoice (pSource) == 1; }
+    bool isSample() const noexcept { return getChoice (pSource) == 2; }
+
+    /** The recording: a file's path. When it can't be found the layer keeps its name (and stays silent). */
+    bool loadSample (const juce::String& path, juce::String& error);
+    /** Loads one, and plays it the way its kind asks for: a hit whole, a loop stretched to the song (without the tail after its
+        last bar), a note looped. */
+    bool useSample (const juce::String& path, juce::String& error);
+    juce::String samplePath() const { return sampleIs; }
+    juce::String sampleName() const;
+    const Recording* recording() const noexcept { return tape.load(); }
+    /** The part of it that plays, 0..1. */
+    std::pair<float, float> region() const noexcept { const float a = get (pSStart) * 0.01f, b = get (pSEnd) * 0.01f; return { juce::jmin (a, b), juce::jmax (juce::jmin (a, b) + 0.002f, juce::jmax (a, b)) }; }
 
     /** The wave: "Category/Name" from the banks, "Basic shapes/Name", a file's path, a drawing ("draw:...") or a cut ("cut:..."). */
     bool loadWave (const juce::String& ref, juce::String& error);
@@ -106,12 +124,23 @@ private:
         Dirt dirt[2];
         ModelVoice model;
         float n1 = 0;
+        // a recording: where it has got to, in its samples, and the grains sounding
+        struct Grain { double pos = 0; float inc = 1; int age = 0, len = 0; float l = 1, r = 1; };
+        std::array<Grain, 40> grains;
+        double at = 0, until = 0, wavePh = 0;
+        int from = 0, to = 0, last = -1;          // the slice; the grain before (Stretched)
+        float fade = 1; bool over = false, back = false;
         float rnd() noexcept { seed = seed * 1664525u + 1013904223u; return (float) (int) seed * (1.0f / 2147483648.0f); }
     };
     std::array<LVoice, maxVoices> lv;
     std::atomic<const Wavetable*> table { nullptr };
     std::vector<std::shared_ptr<const Wavetable>> keep;
     juce::String waveIs;
+    std::atomic<const Recording*> tape { nullptr };
+    std::vector<std::shared_ptr<const Recording>> tapes;
+    juce::String sampleIs;
+    void startTape (LVoice&, int note) noexcept;
+    void renderTape (LVoice&, double note, double hz, float* l, float* r, int n) noexcept;
     ModelVoice::Settings ms;
     const float* drive = nullptr;     // the layer that modulates this one, this chunk
     int driveLen = 0;

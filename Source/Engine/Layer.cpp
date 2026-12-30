@@ -16,7 +16,7 @@ std::vector<ParamSpec> layerSpecs()
 {
     std::vector<ParamSpec> s;
     auto a = [&s] (ParamSpec p) { s.push_back (std::move (p)); };
-    a (Choice ("source", "Source", { "Wave", "Model" }, 0));
+    a (Choice ("source", "Source", { "Wave", "Model", "Sample" }, 0));
     a (pct ("pos", "Position", 0.0f, 0.0f, 100.0f));
     a (bi ("bendw", "Bend", 0.0f, -45.0f, 45.0f));
     a (pct ("fold", "Fold", 0.0f, 0.0f, 55.0f));
@@ -77,6 +77,17 @@ std::vector<ParamSpec> layerSpecs()
     a (P ("bend", "Bend range", 0.0f, 24.0f, 2.0f, "st").dec (0).fixed());
     a (P ("level", "Level", -48.0f, 6.0f, -6.0f, "dB").mid (-10.0f).fixed());
     addRhythmSpecs (s, false);
+    a (Choice ("smode", "Plays", { "Whole", "Loop", "Stretch", "Grains", "Slices" }, 0));
+    a (pct ("sstart", "Start", 0.0f, 0.0f, 0.0f).fixed());
+    a (pct ("send", "End", 100.0f, 100.0f, 100.0f).fixed());
+    a (pct ("spos", "Sample position", 0.0f, 0.0f, 80.0f));
+    a (P ("sgrain", "Grain size", 5.0f, 600.0f, 90.0f, "ms").mid (90.0f).rand (25.0f, 320.0f));
+    a (pct ("sscatter", "Scatter", 0.0f, 0.0f, 60.0f));
+    a (P ("sdensity", "Density", 1.0f, 24.0f, 8.0f).rand (3.0f, 18.0f));
+    a (P ("sspeed", "Speed", 0.0f, 200.0f, 100.0f, "%").rand (0.0f, 120.0f));
+    a (pct ("srev", "Reverse", 0.0f, 0.0f, 60.0f));
+    a (pct ("swave", "Into a wave", 0.0f, 0.0f, 50.0f));
+    a (pct ("skeys", "Keys", 100.0f, 100.0f, 100.0f).fixed());
     jassert ((int) s.size() == LayerBlock::numLayerParams);
     return s;
 }
@@ -235,10 +246,34 @@ juce::String LayerBlock::waveName() const
     return waveIs.fromLastOccurrenceOf ("/", false, false);
 }
 
+bool LayerBlock::loadSample (const juce::String& path, juce::String& error)
+{
+    auto r = Recording::find (path, error);
+    sampleIs = path;
+    tape.store (r.get());
+    // (the last few stay until long after any note has moved on)
+    if (r != nullptr) { tapes.push_back (r); if (tapes.size() > 6) tapes.erase (tapes.begin()); }
+    touched();
+    return r != nullptr;
+}
+bool LayerBlock::useSample (const juce::String& path, juce::String& error)
+{
+    if (! loadSample (path, error)) return false;
+    const auto& f = recording()->facts; const double whole = recording()->data.getNumSamples() / recording()->rate;
+    set (pSource, 2.0f); set (pSStart, (float) (100.0 * f.begin / whole)); set (pSEnd, f.loop > 0 ? (float) juce::jmin (100.0, 100.0 * (f.begin + f.loop) / whole) : 100.0f);
+    set (pSPos, 0.0f); set (pSScatter, 0.0f); set (pSSpeed, 100.0f); set (pSRev, 0.0f); set (pSWave, 0.0f); set (pSGrain, 90.0f); set (pSDensity, 8.0f);
+    const bool timed = f.kind == RecordingFacts::Loop || f.kind == RecordingFacts::Pulse;
+    set (pSMode, (float) (timed ? (int) Stretched : f.kind == RecordingFacts::Hit ? (int) Whole : (int) Looped)); set (pSKeys, timed && f.root < 0 ? 0.0f : 100.0f);
+    touched();
+    return true;
+}
+juce::String LayerBlock::sampleName() const { return sampleIs.isEmpty() ? juce::String ("No sample") : sampleIs.replaceCharacter ('\\', '/').fromLastOccurrenceOf ("/", false, false).upToLastOccurrenceOf (".", false, false); }
+
 juce::ValueTree LayerBlock::toState() const
 {
     auto v = Block::toState();
     v.setProperty ("wave", waveIs, nullptr);
+    if (sampleIs.isNotEmpty()) v.setProperty ("sample", sampleIs, nullptr);
     return v;
 }
 
@@ -247,6 +282,7 @@ void LayerBlock::fromState (const juce::ValueTree& v)
     Block::fromState (v);
     juce::String err;
     if (const auto w = v.getProperty ("wave").toString(); w.isNotEmpty()) loadWave (w, err);
+    if (const auto p = v.getProperty ("sample").toString(); p != sampleIs || (p.isNotEmpty() && tape.load() == nullptr)) { if (p.isNotEmpty()) loadSample (p, err); else { sampleIs = {}; tape.store (nullptr); } }
 }
 
 juce::String LayerBlock::formatValue (int i, float v) const
@@ -261,6 +297,9 @@ juce::String LayerBlock::formatValue (int i, float v) const
         const float m = 0.05f * std::pow (1000.0f, v * 0.01f);   // 5 cm to 50 m
         return m < 1.0f ? juce::String (juce::roundToInt (m * 100.0f)) + " cm" : m < 10.0f ? juce::String (m, 1) + " m" : juce::String (juce::roundToInt (m)) + " m";
     }
+    if (i == pSSpeed && v < 0.5f) return "Frozen";
+    if (i == pSDensity) return juce::String (juce::roundToInt (v));
+    if (i == pSKeys && v < 0.5f) return "As it is";
     if (i == pPan) return std::abs (v) < 0.5f ? juce::String ("Centre") : juce::String (juce::roundToInt (std::abs (v))) + (v < 0 ? " L" : " R");
     const auto& s = getSpecs()[(size_t) i];
     if (s.unit == "ms" && i != pVGlide)
@@ -273,6 +312,7 @@ juce::String LayerBlock::formatValue (int i, float v) const
 void LayerBlock::randomise (juce::Random& rng, float amount)
 {
     Block::randomise (rng, amount);
+    if (isSample() && recording() == nullptr) set (pSource, 0.0f);
     if (getBase (pModBy) > 4.5f) set (pModBy, 0.0f);   // which track to listen to is never left to chance
 }
 
@@ -331,6 +371,121 @@ void LayerBlock::startVoice (Voice& v, bool fresh) noexcept
         e.driftLeft = 0;
     }
     if (isModel()) e.model.start (440.0, v.velocity, fresh, e.seed);
+    if (isSample()) startTape (e, v.note);
+}
+
+//------------------------------------------------------------------------------
+void LayerBlock::startTape (LVoice& e, int note) noexcept
+{
+    const auto* t = tape.load(); for (auto& g : e.grains) g.len = 0;
+    e.until = 0; e.last = -1; e.over = t == nullptr; e.fade = 0; e.wavePh = 0; if (t == nullptr) return;
+    const int n = t->data.getNumSamples(); const auto [a, b] = region(); const double lo = a * (n - 1), hi = b * (n - 1), len = hi - lo;
+    const float pos = get (pSPos) * 0.01f, loose = get (pSScatter) * 0.01f; const int mode = getChoice (pSMode);
+    e.from = (int) lo; e.to = (int) hi;
+    e.back = (mode == Whole || mode == Looped || mode == Slices) && 0.5f + 0.5f * e.rnd() < get (pSRev) * 0.01f;
+    if (mode == Slices)
+    {
+        // C1 is the first; every key after it the next, round again past the last
+        int first = -1, count = 0; const auto& s = t->facts.slices;
+        for (int i = 0; i < (int) s.size(); ++i) if (s[(size_t) i] >= lo - 1 && s[(size_t) i] < hi - 64) { if (first < 0) first = i; ++count; }
+        if (count > 0)
+        {
+            int k = note - 36 + juce::roundToInt (pos * (float) (count - 1)); if (0.5f + 0.5f * e.rnd() < loose) k += (int) (std::abs (e.rnd()) * (float) count);
+            k = first + ((k % count) + count) % count; e.from = s[(size_t) k]; e.to = k + 1 < first + count ? s[(size_t) k + 1] : (int) hi;
+        }
+        e.at = e.back ? e.to : e.from; return;
+    }
+    // Scatter, where nothing is in grains: no two notes begin in quite the same place
+    const double off = juce::jlimit (0.0, 0.98, (double) pos + (mode == Grains ? 0.0 : (double) loose * 0.12 * std::abs (e.rnd())));
+    e.at = e.back ? hi - off * len : lo + off * len;
+}
+
+void LayerBlock::renderTape (LVoice& e, double note, double hz, float* l, float* r, int n) noexcept
+{
+    const auto* t = tape.load(); if (t == nullptr) return;
+    const int total = t->data.getNumSamples(); const float* sl = t->data.getReadPointer (0); const float* sr = t->data.getReadPointer (1);
+    const int mode = getChoice (pSMode); const auto [ra, rb] = region(); const double lo = ra * (total - 1), hi = rb * (total - 1), len = juce::jmax (32.0, hi - lo);
+    // how far from its own pitch: by the keys (as much as they are let), and by the tuning, always
+    const double root = t->facts.home(), keys = mode == Slices ? 0.0 : get (pSKeys) * 0.01, bent = get (pTune) + playing.tune + bend + (wasStriking ? 0.0f : stepPitch);
+    const double played = note - bent; const float ratio = (float) (std::exp2 (juce::jlimit (-60.0, 60.0, (played - root) * keys + bent) / 12.0)), inc = ratio * (float) (t->rate / sampleRate);
+    auto read = [total] (const float* d, double p) noexcept
+    {
+        const int i = (int) std::floor (p); if (i < 1 || i >= total - 2) return 0.0f; const float f = (float) (p - i), a = d[i - 1], b = d[i], c = d[i + 1], z = d[i + 2];
+        return b + 0.5f * f * (c - a + f * (2.0f * a - 5.0f * b + 4.0f * c - z + f * (3.0f * (b - c) + z - a)));
+    };
+    const float into = get (pSWave) * 0.01f, dry = std::sqrt (1.0f - into) * 1.15f; const float up = 1.0f / (0.002f * (float) sampleRate);
+
+    if (mode == Whole || mode == Looped || mode == Slices)
+    {
+        const double from = mode == Slices ? e.from : lo, to = mode == Slices ? e.to : hi, span = juce::jmax (16.0, to - from); const bool loops = mode == Looped;
+        const bool timed = t->facts.bpm > 0;        // (a loop with a tempo keeps its length to the sample)
+        const double join = loops ? juce::jmin ((timed ? 0.002 : 0.04) * t->rate, span * 0.25) : 0.0, out = juce::jmin (0.004 * t->rate * juce::jmax (1.0f, ratio), span * 0.5);
+        for (int i = 0; i < n && ! e.over; ++i)
+        {
+            const double gone = e.back ? to - e.at : e.at - from, left = span - gone;
+            float g = 1, a = read (sl, e.at), b = read (sr, e.at);
+            if (loops)
+            {
+                // the end melts into the beginning: of a loop in time, into the moment before it; of anything else, into its first moments
+                if (left < join) { const float k = (float) juce::jlimit (0.0, 1.0, 1.0 - left / join); const double lap = timed ? 0.0 : join, q = e.back ? to + left - lap : from - left + lap; const double other = juce::jlimit (1.0, (double) total - 3.0, q); const float in = std::sqrt (k), ou = std::sqrt (1.0f - k); a = a * ou + read (sl, other) * in; b = b * ou + read (sr, other) * in; }
+                if (left <= 0) e.at += (e.back ? 1.0 : -1.0) * (timed ? span : span - join);
+            }
+            else { if (left < out) g = (float) juce::jmax (0.0, left / out); if (left <= 0) e.over = true; }
+            e.fade = juce::jmin (1.0f, e.fade + up); g *= e.fade * dry; l[i] += a * g; r[i] += b * g;
+            e.at += e.back ? -inc : inc;
+        }
+    }
+    else
+    {
+        const bool cloud = mode == Grains; const double song = RigIo::bpm > 0.0 ? RigIo::bpm : (double) bpmIfFree.load (std::memory_order_relaxed);
+        // stretched, something with a tempo of its own keeps the song's
+        const double pace = get (pSSpeed) * 0.01 * t->rate / sampleRate * (! cloud && t->facts.bpm > 0 ? song / t->facts.bpm : 1.0);
+        const float ms = get (pSGrain), loose = get (pSScatter) * 0.01f, spread = get (pSpread) * 0.01f, rev = get (pSRev) * 0.01f; const int glen = juce::jlimit (32, (int) (sampleRate * 0.6), (int) (ms * 0.001 * sampleRate));
+        const double many = cloud ? (double) juce::jlimit (1.0f, 24.0f, get (pSDensity)) : 2.0; const float level = dry * (cloud ? 0.85f / std::sqrt ((float) juce::jmax (1.5, many * 0.6)) : 1.0f);
+        for (int i = 0; i < n; ++i)
+        {
+            if (e.until <= 0)
+            {
+                e.until += glen / many * (cloud ? 1.0 + (0.35 + 0.4 * loose) * e.rnd() : 1.0);
+                int k = -1; for (int q = 0; q < (int) e.grains.size(); ++q) if (e.grains[(size_t) q].len == 0) { k = q; break; }
+                if (k >= 0)
+                {
+                    auto& g = e.grains[(size_t) k]; const bool back = 0.5f + 0.5f * e.rnd() < rev; double p = e.at + (cloud ? loose * e.rnd() * len * 0.35 : loose * e.rnd() * 0.02 * t->rate);
+                    if (! cloud && e.last >= 0 && ! back && e.grains[(size_t) e.last].len > 0 && e.grains[(size_t) e.last].inc > 0)
+                    {
+                        // slide it to where it lines up with the one that is sounding, so the two add up and don't cancel
+                        const double cont = e.grains[(size_t) e.last].pos; const float* m = t->mono.data(); const int reach = (int) (0.011 * t->rate), c0 = (int) cont; float best = -1.0e9f; int by = 0;
+                        const int stride = juce::jmax (2, (int) (t->rate / 6500.0)), base = (int) p;
+                        for (int d = -reach; d <= reach; d += 3)
+                        {
+                            const int q = base + d; if (q < 1 || q + 56 * stride >= total || c0 < 1 || c0 + 56 * stride >= total) continue;
+                            float s = 0, pw = 1.0e-6f; for (int j = 0; j < 56; ++j) { const float y = m[q + j * stride]; s += y * m[c0 + j * stride]; pw += y * y; }
+                            if (const float v = s / std::sqrt (pw); v > best) { best = v; by = d; }
+                        }
+                        p += by;
+                    }
+                    if (cloud) { p = lo + std::fmod (std::fmod (p - lo, len) + len, len); }
+                    g.pos = back ? p + glen * (double) inc : p; g.inc = back ? -inc : inc; g.age = 0; g.len = glen; const float side = cloud ? spread * e.rnd() : 0.0f; g.l = std::sqrt (1.0f - side) ; g.r = std::sqrt (1.0f + side); e.last = k;
+                }
+            }
+            float a = 0, b = 0;
+            for (auto& g : e.grains) if (g.len > 0)
+            {
+                const float x = (float) g.age / (float) g.len, w = 0.5f - 0.5f * std::cos (tau * x); a += read (sl, g.pos) * w * g.l; b += read (sr, g.pos) * w * g.r; g.pos += g.inc; if (++g.age >= g.len) g.len = 0;
+            }
+            e.fade = juce::jmin (1.0f, e.fade + up); l[i] += a * level; r[i] += b * level;
+            e.until -= 1.0; e.at += pace; if (e.at >= hi) e.at -= len; if (e.at < lo) e.at = lo;
+        }
+    }
+
+    // into a wave: the same moment of it, held still, on any note
+    const float where = (float) (juce::jlimit (0.0, (double) total, e.at) / juce::jmax (1, total));
+    if (into > 0.004f && t->wave != nullptr && ! e.over)
+    {
+        const double step = hz / sampleRate; const int mip = juce::jmin (Wavetable::numMips - 1, Wavetable::mipFor (hz, sampleRate)); const float g = std::sqrt (into) * 0.55f;
+        for (int i = 0; i < n; ++i) { e.wavePh += step; if (e.wavePh >= 1.0) e.wavePh -= 1.0; const float y = t->wave->read (e.wavePh, where, mip); l[i] += y * g; r[i] += y * g; }
+    }
+    livePos.store (where, std::memory_order_relaxed);
 }
 
 void LayerBlock::beginChunk() noexcept
@@ -385,6 +540,11 @@ void LayerBlock::renderVoice (Voice& v, int vi, float* l, float* r, int n) noexc
         if (dr != nullptr && s.exciter != ModelVoice::Layer)
             for (int i = 0; i < n; ++i) { const float g = 1.0f - amt * 0.6f + dr[i] * amt * 3.0f; l[i] *= g; r[i] *= g; }
         livePos.store (get (pMorph) * 0.01f, std::memory_order_relaxed);
+    }
+    else if (isSample())
+    {
+        renderTape (e, note, hz, l, r, n);
+        if (dr != nullptr) for (int i = 0; i < n; ++i) { const float g = 1.0f - amt * 0.6f + dr[i] * amt * 3.0f; l[i] *= g; r[i] *= g; }
     }
     else if (const auto* t = table.load())
     {

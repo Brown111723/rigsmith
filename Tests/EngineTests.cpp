@@ -324,11 +324,21 @@ static void checkRhythm()
 }
 
 int kinTests();
+void recordingTests (std::function<void (bool, const juce::String&)> check);
+static int runRecordingTests() { int bad = 0; recordingTests ([&bad] (bool ok, const juce::String& what) { std::cout << (ok ? "ok:   " : "FAIL: ") << what << std::endl; bad += ! ok; }); return bad; }
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     if (argc > 1 && juce::String (argv[1]) == "--kin") return kinTests();
-    failures += kinTests();
+    if (argc > 2 && juce::String (argv[1]) == "--listen")
+    {
+        // what is heard in each sound of a folder
+        SoundFolder::home() = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("listen.json"); SoundFolder::home().deleteFile(); auto& f = SoundFolder::get(); const auto t0 = juce::Time::getMillisecondCounterHiRes(); f.choose (juce::File (juce::String::fromUTF8 (argv[2]))); f.wait (600000);
+        for (auto& e : f.all()) std::cout << RecordingFacts::kindNames()[e.facts.kind].paddedRight (' ', 7) << e.facts.about().paddedRight (' ', 26) << juce::String (juce::roundToInt (e.facts.bright)).paddedRight (' ', 7) << juce::String (e.facts.seconds, 2).paddedRight (' ', 8) << e.name << std::endl;
+        std::cout << f.count() << " sounds in " << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) * 0.001, 1) << " s" << std::endl; return 0;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "--recordings") return runRecordingTests();
+    failures += kinTests(); failures += runRecordingTests();
     checkRhythm();
     if (argc > 1 && juce::String (argv[1]) == "--rhythm") return failures == 0 ? 0 : 1;
     // keep the tests' settings away from the real Rigsmith.ini

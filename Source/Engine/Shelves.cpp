@@ -207,6 +207,7 @@ bool read (LayerBlock& b, const juce::String& text, juce::StringArray* problems)
     {
         juce::String err;
         if (id == "wave") { if (! b.loadWave (v, err)) { ok = false; if (problems != nullptr) problems->add (err); } }
+        else if (id == "sample") { if (b.loadSample (v, err)) b.set (LayerBlock::pSource, 2.0f); else { ok = false; if (problems != nullptr) problems->add (err); } }
         else if (id == "object") ok = applyObject (b, v, problems) && ok;
         else if (id == "env" || id == "fenvelope")
         {
@@ -215,14 +216,15 @@ bool read (LayerBlock& b, const juce::String& text, juce::StringArray* problems)
             if (! found) { ok = false; if (problems != nullptr) problems->add ("no envelope '" + v + "'"); }
         }
     }
-    for (auto& [id, v] : kv) if (id != "wave" && id != "object" && id != "env" && id != "fenvelope") kit::set (b, id, v, problems, "layer");
+    for (auto& [id, v] : kv) if (id != "wave" && id != "object" && id != "sample" && id != "env" && id != "fenvelope") kit::set (b, id, v, problems, "layer");
     return ok;
 }
 
 juce::String write (const LayerBlock& b)
 {
     juce::StringArray s;
-    if (! b.isModel() && b.waveRef().isNotEmpty()) s.add ("wave=" + b.waveRef());
+    if (b.isSample()) s.add ("sample=" + b.samplePath());
+    else if (! b.isModel() && b.waveRef().isNotEmpty()) s.add ("wave=" + b.waveRef());
     for (int i = 0; i < b.numParams(); ++i)
     {
         const auto& p = b.getSpecs()[(size_t) i]; const float v = b.getBase (i);

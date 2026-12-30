@@ -9,8 +9,8 @@ namespace ts
 /** The flat, quiet look Synsmith and Kitsmith share: colours, cards, buttons, and the pictures of what a layer is. */
 namespace ui
 {
-const juce::Colour wave { 0xff5AA9E6 }, model { 0xffF2A05A }, well { 0xff0C0E11 }, chip { 0xff252A32 }, chipOn { 0xff3A414B }, soft { 0xffA3ABB5 }, plain { 0xffC3C9D1 }, track { 0xff2F353E };
-inline juce::Colour of (const rig::LayerBlock* b) { return b != nullptr && b->isModel() ? model : wave; }
+const juce::Colour wave { 0xff5AA9E6 }, model { 0xffF2A05A }, taped { 0xff7FD1A0 }, well { 0xff0C0E11 }, chip { 0xff252A32 }, chipOn { 0xff3A414B }, soft { 0xffA3ABB5 }, plain { 0xffC3C9D1 }, track { 0xff2F353E };
+inline juce::Colour of (const rig::LayerBlock* b) { return b == nullptr ? wave : b->isModel() ? model : b->isSample() ? taped : wave; }
 
 void card (juce::Graphics&, juce::Rectangle<float>, float radius = 10.0f, juce::Colour = col::card);
 void label (juce::Graphics&, const juce::String&, juce::Rectangle<float>, float size, bool bold, juce::Colour, juce::Justification = juce::Justification::centredLeft);
