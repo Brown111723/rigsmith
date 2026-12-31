@@ -319,13 +319,13 @@ void ModelVoice::render (const Settings& s, double hz, const float* drive, float
                 const __m128 vx = _mm_set1_ps (x), vh = _mm_set1_ps (hit); __m128 sa = _mm_setzero_ps(), sb = sa;
                 for (int k = 0; k < N; k += 4)
                 {
-                    const __m128 R0 = _mm_load_ps (rp + k), I0 = _mm_load_ps (ip + k), C = _mm_load_ps (c + k), S = _mm_load_ps (si + k);
-                    const __m128 q = _mm_add_ps (_mm_sub_ps (_mm_mul_ps (R0, C), _mm_mul_ps (I0, S)), _mm_add_ps (_mm_mul_ps (vx, _mm_load_ps (g + k)), _mm_mul_ps (vh, _mm_load_ps (gs + k))));
+                    const __m128 R0 = _mm_loadu_ps (rp + k), I0 = _mm_loadu_ps (ip + k), C = _mm_loadu_ps (c + k), S = _mm_loadu_ps (si + k);
+                    const __m128 q = _mm_add_ps (_mm_sub_ps (_mm_mul_ps (R0, C), _mm_mul_ps (I0, S)), _mm_add_ps (_mm_mul_ps (vx, _mm_loadu_ps (g + k)), _mm_mul_ps (vh, _mm_loadu_ps (gs + k))));
                     const __m128 w = _mm_add_ps (_mm_mul_ps (R0, S), _mm_mul_ps (I0, C));
-                    _mm_store_ps (rp + k, q); _mm_store_ps (ip + k, w);
-                    sa = _mm_add_ps (sa, _mm_mul_ps (w, _mm_load_ps (wl + k))); sb = _mm_add_ps (sb, _mm_mul_ps (w, _mm_load_ps (wr + k)));
+                    _mm_storeu_ps (rp + k, q); _mm_storeu_ps (ip + k, w);
+                    sa = _mm_add_ps (sa, _mm_mul_ps (w, _mm_loadu_ps (wl + k))); sb = _mm_add_ps (sb, _mm_mul_ps (w, _mm_loadu_ps (wr + k)));
                 }
-                alignas (16) float A[4], B[4]; _mm_store_ps (A, sa); _mm_store_ps (B, sb); a = A[0] + A[1] + A[2] + A[3]; b = B[0] + B[1] + B[2] + B[3];
+                alignas (16) float A[4], B[4]; _mm_storeu_ps (A, sa); _mm_storeu_ps (B, sb); a = A[0] + A[1] + A[2] + A[3]; b = B[0] + B[1] + B[2] + B[3];
             }
            #else
             for (int k = 0; k < N; ++k)
