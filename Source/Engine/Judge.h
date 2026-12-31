@@ -31,8 +31,8 @@ float apart (const Traits&, const Traits&);
 /** 0..100 or so, before any taste comes into it. */
 float score (const Traits&, Job);
 
-/** What the player has said yes and no to, kept between sessions and shared by the family. It starts from ten rolls that
-    were rated by ear while this was made. */
+/** What the player has said yes and no to, kept between sessions and shared by the family. It starts from a hundred
+    rolls that were rated by ear while this was made. */
 class Taste
 {
 public:
@@ -52,8 +52,8 @@ private:
 };
 
 /** One of the many. */
-struct Entry { juce::ValueTree state; Traits traits; float score = 0; juce::String name; };
-/** The best few, each unlike the ones before it. */
+struct Entry { juce::ValueTree state; Traits traits; float score = 0; juce::String name; float against = 0; };      // against: what its maker knows is wrong with it (points off)
+/** The best few, each unlike the ones before it; never one much worse than the best for the sake of being different. */
 std::vector<Entry> choose (std::vector<Entry>, int howMany);
 
 /** Makes them. A maker is made on each thread (with rig::backstage set, so nothing it builds shows up anywhere), then asked for

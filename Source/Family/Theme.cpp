@@ -755,6 +755,18 @@ juce::Path gear()
         p.startNewSubPath (17, 15); p.lineTo (7, 15); p.lineTo (10, 18);
         return p;
     }
+    juce::Path pin()
+    {
+        juce::Path p; p.startNewSubPath (8, 3); p.lineTo (16, 3); p.startNewSubPath (9.5f, 3); p.lineTo (9.5f, 10); p.lineTo (6, 14); p.lineTo (18, 14); p.lineTo (14.5f, 10); p.lineTo (14.5f, 3); p.startNewSubPath (12, 14); p.lineTo (12, 21);
+        return p;
+    }
+    juce::Path star() { juce::Path p; p.addStar ({ 12, 12.8f }, 5, 4.4f, 10.0f); return p; }
+    juce::Path eye (bool open)
+    {
+        juce::Path p; p.startNewSubPath (2, 12); p.quadraticTo (12, 2, 22, 12); p.quadraticTo (12, 22, 2, 12); p.closeSubPath(); p.addEllipse (9, 9, 6, 6);
+        if (! open) { p.startNewSubPath (4, 21); p.lineTo (20, 3); }
+        return p;
+    }
     juce::Path popOut()
     {
         juce::Path p;

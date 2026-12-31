@@ -51,7 +51,11 @@ private:
     std::array<float, maxModes> split {}, wob {};
     int partials = 0;
     bool designed = false;
+    /** The bank for these settings at this pitch. Only what has moved is worked out again: nothing at all while the knobs and
+        the pitch stand still, just the tuning while it drifts or glides a little. */
     void design (const Settings&, double hz) noexcept;
+    Settings made; float madeBase = 0, base = 0, refLog = 0; int wait = 0;
+    alignas (32) std::array<float, P> fr {}, rr {};      // each mode's pitch against the base, and what is left of it a sample later
     // the strike
     double t = 0;                // samples since the note
     int hitLeft = 0, hitLen = 1;

@@ -795,6 +795,27 @@ void ChorusBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
 }
 
 //==============================================================================
+// Dimension
+//==============================================================================
+DimensionBlock::DimensionBlock()
+    : Block (NodeType::Dimension, {
+        P ("amount", "Amount", 0.0f, 100.0f, 65.0f, "%").rand (35.0f, 90.0f),
+        P ("size", "Size", 0.0f, 100.0f, 40.0f, "%").rand (15.0f, 80.0f),
+        P ("move", "Movement", 0.0f, 100.0f, 30.0f, "%").rand (0.0f, 70.0f),
+        P ("low", "Leave below", 20.0f, 600.0f, 140.0f, "Hz").mid (150.0f).dec (0).rand (90.0f, 260.0f),
+        P ("width", "Width", 0.0f, 200.0f, 100.0f, "%").rand (100.0f, 150.0f) })
+{
+}
+void DimensionBlock::prepareImpl (double sr, int) { wide.prepare (sr); }
+void DimensionBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
+{
+    auto* l = b.getWritePointer (0); auto* r = b.getWritePointer (1); const float w = get (pWidth) * 0.01f;
+    wide.process (l, r, n, get (pAmount) * 0.01f, get (pSize) * 0.01f, get (pMove) * 0.01f, get (pLow));
+    if (std::abs (w - 1.0f) > 0.004f) for (int i = 0; i < n; ++i) { const float m = 0.5f * (l[i] + r[i]), s = 0.5f * (l[i] - r[i]) * w; l[i] = m + s; r[i] = m - s; }
+    turn += 0.19 * n / sampleRate; turn -= std::floor (turn); livePhase.store (turn);
+}
+
+//==============================================================================
 // Flanger
 //==============================================================================
 FlangerBlock::FlangerBlock()
@@ -1302,8 +1323,14 @@ void ReverbBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
 
     auto* L = b.getWritePointer (0);
     auto* R = b.getWritePointer (1);
+    float sway[4] {}, swayStep[4] {};      // (the slow movement of four of the lines, in straight pieces of sixteen)
     for (int i = 0; i < n; ++i)
     {
+        if ((i & 15) == 0)
+        {
+            const int m = juce::jmin (16, n - i);
+            for (int k = 0; k < 4; ++k) { sway[k] = modDepth * wave (mod[k].phase, 0); for (int j = 0; j < m; ++j) mod[k].tick(); swayStep[k] = (modDepth * wave (mod[k].phase, 0) - sway[k]) / (float) m; }
+        }
         pre.push (frozen ? 0.0f : 0.5f * (L[i] + R[i]));   // frozen: nothing new goes in, the tail holds
         float x = lowCut.hp (pre.readInt (preSamples));
         for (int d = 0; d < numDiff; ++d) x = diff[d].process (x);
@@ -1312,7 +1339,7 @@ void ReverbBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
         float o[N], sum = 0;
         for (int k = 0; k < N; ++k)
         {
-            const float m = k < 4 ? modDepth * wave (mod[k].tick(), 0) : 0.0f;
+            float m = 0.0f; if (k < 4) { m = sway[k]; sway[k] += swayStep[k]; }
             o[k] = damp[k].lp (lines[k].read (lengths[k] + m)) * gains[k];
             sum += o[k];
         }

@@ -38,6 +38,8 @@ enum class NodeType
     Object,
     // v0.35: Synsmith's master section, and the grain cloud as an effect
     Master, Cloud,
+    // v0.43: wide and thick without a reverb
+    Dimension,
     // v0.30: Synsmith's synthesis engines (FM, additive, physical models...) in one block
     Engine
 };
@@ -103,7 +105,7 @@ struct RigBuses
         about playing: it holds for every layer. */
     struct Pattern { bool set = false, fromKey = false; int rate = 8, steps = 16; float swing = 0, chance = 1; float level[16] {}, pitch[16] {}; };
     std::array<Pattern, 5> patterns {};
-    struct Playing { int mode = -1; float glide = 0, analog = 0, tune = 0; } playing;
+    struct Playing { int mode = -1; float glide = 0, analog = 0, tune = 0; int unison = 1; float detune = 0, down = 0, up = 0; } playing;     // (what the master adds to every layer)
     juce::uint64 cycle = 1;
     void prepare (int maxBlock) { for (auto& b : bus) { b.audio.setSize (2, maxBlock, false, true, false); b.audio.clear(); b.len = 0; b.cycle = 0; } for (auto& l : layers) l.assign ((size_t) maxBlock, 0.0f); for (auto& h : heard) h.assign ((size_t) maxBlock, 0.0f); }
     static inline thread_local RigBuses* current = nullptr;

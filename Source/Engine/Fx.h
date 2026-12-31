@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Wide.h"
 #include "Nodes.h"
 #include "Dsp.h"
 #include "Motion.h"
@@ -249,6 +250,24 @@ protected:
 private:
     dsp::DelayBuffer buf[2];
     dsp::Lfo lfo;
+};
+
+/** Dimension (Wide.h): wide and thick with no reverb, and nothing lost in mono. */
+class DimensionBlock : public Block
+{
+public:
+    DimensionBlock();
+    juce::String getName() const override { return "Dimension"; }
+    juce::String getDetail() const override { return formatValue (pAmount); }
+    Visual getVisual() const override { return Visual::Lfo; }
+    float lfoRate() const override { return 0.19f; }
+    float lfoDepth() const override { return get (pAmount) / 100.0f; }
+    enum { pAmount, pSize, pMove, pLow, pWidth };
+protected:
+    void prepareImpl (double, int) override;
+    void processImpl (juce::AudioBuffer<float>&, int) noexcept override;
+private:
+    Widener wide; double turn = 0;
 };
 
 class FlangerBlock : public Block

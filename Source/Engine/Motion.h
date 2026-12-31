@@ -91,7 +91,7 @@ private:
     keys::FilterState more;                 // the filters it shares with the synths
     Dirt dirtL, dirtR;
     std::vector<float> rec[2]; int recAt = 0, segLen = 1; float stepLen = 1; int reps = 1; juce::int64 lastStep = -1;
-    juce::AudioBuffer<float> dry, wet;
+    juce::AudioBuffer<float> dry, wet, turnIn, turnOut; static constexpr int turnSize = 256; int turnAt = 0;     // (Space, a turn at a time)
     // echoes
     std::vector<float> dl[2], dr[2];
     int dw = 0, dlen = 1;
@@ -102,7 +102,7 @@ private:
     float follower = 0.0f;
     // finish
     Biquad lowShelf, highShelf;
-    float glueEnv = 0.0f;
+    float glueEnv = 0.0f, glueNow = 0.0f, glueTo = 1.0f;
     ChangeWatch eqWatch;
     std::shared_ptr<Shared> shared;
     std::atomic<double> playPos { 0.0 };

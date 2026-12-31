@@ -1294,6 +1294,7 @@ std::unique_ptr<Node> Engine::createNode (NodeType type) const
         case NodeType::Motion:    return std::make_unique<MotionBlock>();
         case NodeType::Wah:       return std::make_unique<WahBlock>();
         case NodeType::Chorus:    return std::make_unique<ChorusBlock>();
+        case NodeType::Dimension: return std::make_unique<DimensionBlock>();
         case NodeType::Flanger:   return std::make_unique<FlangerBlock>();
         case NodeType::Phaser:    return std::make_unique<PhaserBlock>();
         case NodeType::Tremolo:   return std::make_unique<TremoloBlock>();
@@ -1368,6 +1369,7 @@ std::unique_ptr<Node> Engine::makeNode (NodeType type)
         case NodeType::Motion:    return std::make_unique<MotionBlock>();
         case NodeType::Wah:       return std::make_unique<WahBlock>();
         case NodeType::Chorus:    return std::make_unique<ChorusBlock>();
+        case NodeType::Dimension: return std::make_unique<DimensionBlock>();
         case NodeType::Flanger:   return std::make_unique<FlangerBlock>();
         case NodeType::Phaser:    return std::make_unique<PhaserBlock>();
         case NodeType::Tremolo:   return std::make_unique<TremoloBlock>();

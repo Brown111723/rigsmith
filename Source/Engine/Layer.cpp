@@ -88,6 +88,7 @@ std::vector<ParamSpec> layerSpecs()
     a (pct ("srev", "Reverse", 0.0f, 0.0f, 60.0f));
     a (pct ("swave", "Into a wave", 0.0f, 0.0f, 50.0f));
     a (pct ("skeys", "Keys", 100.0f, 100.0f, 100.0f).fixed());
+    a (pct ("octdown", "Octave below", 0.0f, 0.0f, 55.0f)); a (pct ("octup", "Octave above", 0.0f, 0.0f, 40.0f));
     jassert ((int) s.size() == LayerBlock::numLayerParams);
     return s;
 }
@@ -99,7 +100,7 @@ LayerBlock::LayerBlock() : NoteBlock (NodeType::Layer, layerSpecs())
     pAttack = pAAtk; pDecay = pADec; pSustain = pASus; pRelease = pARel; pVel = pAVel;
     pModA = pEAtk; pModD = pEDec; pModS = pESus; pModR = pERel;
     pVoices = pVVoices; pMode = pVMode; pGlide = pVGlide; pBend = pVBend; pLevel = pVLevel;
-    groups = { { "Timbre", { pSource, pPos, pBendW, pFold, pHarm, pUni, pDet, pSpread, pNoise, pKind, pMorph, pSize, pMat, pStiff, pRing, pBody, pForce, pRough, pChaos } },
+    groups = { { "Timbre", { pSource, pPos, pBendW, pFold, pHarm, pUni, pDet, pSpread, pOctDown, pOctUp, pNoise, pKind, pMorph, pSize, pMat, pStiff, pRing, pBody, pForce, pRough, pChaos } },
                { "Amplitude", { pVLevel, pPan, pWidth, pAVel, pPunch, pCurve, pAAtk, pADec, pASus, pARel } },
                { "Frequency", { pFType, pFCut, pFRes, pFDrive, pDirt, pFEnv, pFKey, pTune, pVGlide, pDrift, pLow, pHigh, pEAtk, pEDec, pESus, pERel } },
                { "Rhythm", { pRhythm + RhythmIds::Steps, pRhythm + RhythmIds::Swing, pRhythm + RhythmIds::Depth, pRhythm + RhythmIds::Length, pRhythm + RhythmIds::Shape, pRhythm + RhythmIds::Chance } },
@@ -280,6 +281,8 @@ juce::ValueTree LayerBlock::toState() const
 void LayerBlock::fromState (const juce::ValueTree& v)
 {
     Block::fromState (v);
+    // (before 0.43 unison was for waves alone: anything else goes on sounding as it did)
+    if (! v.hasProperty ("p_octdown") && getChoice (pSource) != 0) set (pUni, 1.0f);
     juce::String err;
     if (const auto w = v.getProperty ("wave").toString(); w.isNotEmpty()) loadWave (w, err);
     if (const auto p = v.getProperty ("sample").toString(); p != sampleIs || (p.isNotEmpty() && tape.load() == nullptr)) { if (p.isNotEmpty()) loadSample (p, err); else { sampleIs = {}; tape.store (nullptr); } }
@@ -348,6 +351,7 @@ void LayerBlock::prepareImpl (double sr, int block)
 {
     NoteBlock::prepareImpl (sr, block);
     for (auto& v : lv) v.model.prepare (sr);
+    for (auto& v : octave) v.model.prepare (sr); octaveOn.fill (false); crowd.prepare (sr); crowded = false;
     { juce::Random q (77); for (auto& v : lv) { v.lean = q.nextFloat() * 2 - 1; v.lean2 = q.nextFloat() * 2 - 1; } }
     numKeys = numStruck = 0;
     for (auto& a : hp) for (auto& f : a) f.reset();
@@ -372,7 +376,16 @@ void LayerBlock::startVoice (Voice& v, bool fresh) noexcept
     }
     if (isModel()) e.model.start (440.0, v.velocity, fresh, e.seed);
     if (isSample()) startTape (e, v.note);
+    // its octaves start with it (one turned up later starts then)
+    for (int o = 0; o < 2; ++o)
+    {
+        const size_t k = (size_t) (&v - voices.data()) + (size_t) (o * maxVoices); octaveOn[k] = octaveLevel (o == 1) > 0.0f; if (! octaveOn[k]) continue;
+        auto& q = octave[k]; q.seed = e.seed + 77u + (juce::uint32) o; q.t = 0; q.releasedAt = -1.0f; if (fresh) { for (auto& p : q.ph) p = 0.0; q.wander.fill (0); }
+        if (isModel()) q.model.start (440.0, v.velocity, fresh, q.seed); if (isSample()) startTape (q, v.note);
+    }
 }
+
+float LayerBlock::octaveLevel (bool up) const noexcept { const float x = juce::jmin (1.0f, get (up ? pOctUp : pOctDown) * 0.01f + (up ? playing.up : playing.down)); return x < 0.004f ? 0.0f : x * (0.35f + 0.65f * x); }
 
 //------------------------------------------------------------------------------
 void LayerBlock::startTape (LVoice& e, int note) noexcept
@@ -400,13 +413,13 @@ void LayerBlock::startTape (LVoice& e, int note) noexcept
     e.at = e.back ? hi - off * len : lo + off * len;
 }
 
-void LayerBlock::renderTape (LVoice& e, double note, double hz, float* l, float* r, int n) noexcept
+void LayerBlock::renderTape (LVoice& e, double note, double hz, int octaves, float* l, float* r, int n) noexcept
 {
     const auto* t = tape.load(); if (t == nullptr) return;
     const int total = t->data.getNumSamples(); const float* sl = t->data.getReadPointer (0); const float* sr = t->data.getReadPointer (1);
     const int mode = getChoice (pSMode); const auto [ra, rb] = region(); const double lo = ra * (total - 1), hi = rb * (total - 1), len = juce::jmax (32.0, hi - lo);
     // how far from its own pitch: by the keys (as much as they are let), and by the tuning, always
-    const double root = t->facts.home(), keys = mode == Slices ? 0.0 : get (pSKeys) * 0.01, bent = get (pTune) + playing.tune + bend + (wasStriking ? 0.0f : stepPitch);
+    const double root = t->facts.home(), keys = mode == Slices ? 0.0 : get (pSKeys) * 0.01, bent = get (pTune) + playing.tune + bend + (wasStriking ? 0.0f : stepPitch) + 12.0 * octaves;
     const double played = note - bent; const float ratio = (float) (std::exp2 (juce::jlimit (-60.0, 60.0, (played - root) * keys + bent) / 12.0)), inc = ratio * (float) (t->rate / sampleRate);
     auto read = [total] (const float* d, double p) noexcept
     {
@@ -442,6 +455,7 @@ void LayerBlock::renderTape (LVoice& e, double note, double hz, float* l, float*
         const double pace = get (pSSpeed) * 0.01 * t->rate / sampleRate * (! cloud && t->facts.bpm > 0 ? song / t->facts.bpm : 1.0);
         const float ms = get (pSGrain), loose = get (pSScatter) * 0.01f, spread = get (pSpread) * 0.01f, rev = get (pSRev) * 0.01f; const int glen = juce::jlimit (32, (int) (sampleRate * 0.6), (int) (ms * 0.001 * sampleRate));
         const double many = cloud ? (double) juce::jlimit (1.0f, 24.0f, get (pSDensity)) : 2.0; const float level = dry * (cloud ? 0.85f / std::sqrt ((float) juce::jmax (1.5, many * 0.6)) : 1.0f);
+        static const std::array<float, 1025> hann = [] { std::array<float, 1025> h {}; for (int i = 0; i <= 1024; ++i) h[(size_t) i] = 0.5f - 0.5f * std::cos (tau * (float) i / 1024.0f); return h; }();
         for (int i = 0; i < n; ++i)
         {
             if (e.until <= 0)
@@ -471,7 +485,7 @@ void LayerBlock::renderTape (LVoice& e, double note, double hz, float* l, float*
             float a = 0, b = 0;
             for (auto& g : e.grains) if (g.len > 0)
             {
-                const float x = (float) g.age / (float) g.len, w = 0.5f - 0.5f * std::cos (tau * x); a += read (sl, g.pos) * w * g.l; b += read (sr, g.pos) * w * g.r; g.pos += g.inc; if (++g.age >= g.len) g.len = 0;
+                const float x = (float) g.age / (float) g.len, w = hann[(size_t) (x * 1024.0f)]; a += read (sl, g.pos) * w * g.l; b += read (sr, g.pos) * w * g.r; g.pos += g.inc; if (++g.age >= g.len) g.len = 0;
             }
             e.fade = juce::jmin (1.0f, e.fade + up); l[i] += a * level; r[i] += b * level;
             e.until -= 1.0; e.at += pace; if (e.at >= hi) e.at -= len; if (e.at < lo) e.at = lo;
@@ -483,9 +497,9 @@ void LayerBlock::renderTape (LVoice& e, double note, double hz, float* l, float*
     if (into > 0.004f && t->wave != nullptr && ! e.over)
     {
         const double step = hz / sampleRate; const int mip = juce::jmin (Wavetable::numMips - 1, Wavetable::mipFor (hz, sampleRate)); const float g = std::sqrt (into) * 0.55f;
-        for (int i = 0; i < n; ++i) { e.wavePh += step; if (e.wavePh >= 1.0) e.wavePh -= 1.0; const float y = t->wave->read (e.wavePh, where, mip); l[i] += y * g; r[i] += y * g; }
+        const auto wave = t->wave->at (where, mip); for (int i = 0; i < n; ++i) { e.wavePh += step; if (e.wavePh >= 1.0) e.wavePh -= 1.0; const float y = wave (e.wavePh); l[i] += y * g; r[i] += y * g; }
     }
-    livePos.store (where, std::memory_order_relaxed);
+    if (octaves == 0) livePos.store (where, std::memory_order_relaxed);
 }
 
 void LayerBlock::beginChunk() noexcept
@@ -511,18 +525,9 @@ void LayerBlock::beginChunk() noexcept
     liveStep.store (rhythm.on && (numKeys > 0 || RigIo::ppq >= 0.0) ? rhythm.liveIndex() : -1, std::memory_order_relaxed);
 }
 
-void LayerBlock::renderVoice (Voice& v, int vi, float* l, float* r, int n) noexcept
+void LayerBlock::renderSource (LVoice& e, int octaves, double note, float* l, float* r, int n) noexcept
 {
-    auto& e = lv[(size_t) vi];
-    const float drift = analog;
-    if ((e.driftLeft -= n) <= 0) { e.driftLeft = (int) (sampleRate * (0.25 + 0.5 * std::abs (e.rnd()))); e.pitchTo = e.rnd(); for (auto& w : e.wanderTo) w = e.rnd(); }
-    const float ease = (float) (1.0 - std::exp (-n / (0.5 * sampleRate)));
-    e.pitchDrift += (e.pitchTo - e.pitchDrift) * ease;
-    for (int i = 0; i < 8; ++i) e.wander[(size_t) i] += (e.wanderTo[(size_t) i] - e.wander[(size_t) i]) * ease;
-    const double note = v.pitch + get (pTune) + playing.tune + bend + (wasStriking ? 0.0f : stepPitch) + drift * drift * 0.7f * e.pitchDrift;
-    const double hz = 440.0 * std::exp2 ((note - 69.0) / 12.0);
-    if (v.amp.stage == keys::Env::Release && e.releasedAt < 0) { e.releasedAt = (float) e.t; e.model.stop(); }
-
+    note += 12.0 * octaves; const float drift = analog; const double hz = 440.0 * std::exp2 ((note - 69.0) / 12.0);
     // the layer that drives this one, where the voice loop has got to in the chunk
     static const float none[32] {};
     const float* dr = nullptr;
@@ -539,17 +544,17 @@ void LayerBlock::renderVoice (Voice& v, int vi, float* l, float* r, int n) noexc
         // driven but not set ringing by it: the other layer shakes it (ring modulation)
         if (dr != nullptr && s.exciter != ModelVoice::Layer)
             for (int i = 0; i < n; ++i) { const float g = 1.0f - amt * 0.6f + dr[i] * amt * 3.0f; l[i] *= g; r[i] *= g; }
-        livePos.store (get (pMorph) * 0.01f, std::memory_order_relaxed);
+        if (octaves == 0) livePos.store (get (pMorph) * 0.01f, std::memory_order_relaxed);
     }
     else if (isSample())
     {
-        renderTape (e, note, hz, l, r, n);
+        renderTape (e, note, hz, octaves, l, r, n);
         if (dr != nullptr) for (int i = 0; i < n; ++i) { const float g = 1.0f - amt * 0.6f + dr[i] * amt * 3.0f; l[i] *= g; r[i] *= g; }
     }
     else if (const auto* t = table.load())
     {
-        const int u = juce::jlimit (1, 8, juce::roundToInt (get (pUni)));
-        const float pos = pathAt (e.t), det = get (pDet) * 0.01f, spread = get (pSpread) * 0.01f;
+        const int u = octaves != 0 ? 1 : juce::jlimit (1, 8, juce::jmax (playing.unison, juce::roundToInt (get (pUni))));
+        const float pos = pathAt (e.t), det = juce::jmax (get (pUni) > 1.5f ? get (pDet) * 0.01f : 0.0f, playing.unison > 1 ? playing.detune : 0.0f), spread = get (pSpread) * 0.01f;
         const float bendW = get (pBendW) * 0.01f, fold = get (pFold) * 0.01f, harm = get (pHarm) * 0.01f;
         const float foldG = 1.0f + fold * fold * 9.0f, foldMix = juce::jmin (1.0f, fold * 6.0f);
         const float h = 1.0f + harm * 7.0f; const int h0 = (int) h; const float hf = h - (float) h0;
@@ -566,6 +571,7 @@ void LayerBlock::renderVoice (Voice& v, int vi, float* l, float* r, int n) noexc
             const float pan = u == 1 ? 0.0f : side * spread;
             const float gl = norm * std::sqrt (0.5f * (1.0f - pan)) * 1.414f, gr = norm * std::sqrt (0.5f * (1.0f + pan)) * 1.414f;
             double& ph = e.ph[(size_t) k];
+            const auto wave = t->at (pos, mip);
             for (int i = 0; i < n; ++i)
             {
                 ph += inc; if (ph >= 1.0) ph -= 1.0;
@@ -576,16 +582,42 @@ void LayerBlock::renderVoice (Voice& v, int vi, float* l, float* r, int n) noexc
                 if (harm > 0.003f)
                 {
                     const double p1 = p * h0, p2 = p * (h0 + 1);
-                    y = t->read (p1 - std::floor (p1), pos, mip) * (1.0f - hf) + t->read (p2 - std::floor (p2), pos, mip) * hf;
-                    y = y * 0.75f + 0.4f * t->read (p, pos, mip);
+                    y = wave (p1 - std::floor (p1)) * (1.0f - hf) + wave (p2 - std::floor (p2)) * hf;
+                    y = y * 0.75f + 0.4f * wave (p);
                 }
-                else y = t->read (p, pos, mip);
+                else y = wave (p);
                 if (foldMix > 0.0f) y += (std::sin (y * foldG * 1.4f) - y) * foldMix;
                 l[i] += y * gl; r[i] += y * gr;
             }
         }
-        livePos.store (pos, std::memory_order_relaxed);
+        if (octaves == 0) livePos.store (pos, std::memory_order_relaxed);
     }
+}
+
+void LayerBlock::renderVoice (Voice& v, int vi, float* l, float* r, int n) noexcept
+{
+    auto& e = lv[(size_t) vi];
+    const float drift = analog;
+    if ((e.driftLeft -= n) <= 0) { e.driftLeft = (int) (sampleRate * (0.25 + 0.5 * std::abs (e.rnd()))); e.pitchTo = e.rnd(); for (auto& w : e.wanderTo) w = e.rnd(); }
+    const float ease = (float) (1.0 - std::exp (-n / (0.5 * sampleRate)));
+    e.pitchDrift += (e.pitchTo - e.pitchDrift) * ease;
+    for (int i = 0; i < 8; ++i) e.wander[(size_t) i] += (e.wanderTo[(size_t) i] - e.wander[(size_t) i]) * ease;
+    const double note = v.pitch + get (pTune) + playing.tune + bend + (wasStriking ? 0.0f : stepPitch) + drift * drift * 0.7f * e.pitchDrift;
+    if (v.amp.stage == keys::Env::Release && e.releasedAt < 0) { e.releasedAt = (float) e.t; e.model.stop(); for (int o : { vi, vi + maxVoices }) octave[(size_t) o].model.stop(); }
+
+    // the octave below and the one above, each a note of its own
+    float weight = 1.0f;
+    for (int o = 0; o < 2; ++o)
+    {
+        const float g = octaveLevel (o == 1); const size_t k = (size_t) (vi + o * maxVoices); if (g <= 0.0f) { octaveOn[k] = false; continue; }
+        auto& q = octave[k];
+        if (! octaveOn[k]) { octaveOn[k] = true; q.t = e.t; q.seed = e.seed + 77u; for (auto& p : q.ph) p = 0; if (isModel()) { q.model.start (440.0, v.velocity, true, q.seed); if (e.releasedAt >= 0) q.model.stop(); } if (isSample()) startTape (q, v.note); }
+        float a[32] {}, b[32] {}; const int m = juce::jmin (32, n); q.pitchDrift = e.pitchDrift; renderSource (q, o == 0 ? -1 : 1, note, a, b, m); q.t = e.t + n / sampleRate;
+        // (the one below keeps to the middle)
+        for (int i = 0; i < m; ++i) { const float mid = 0.5f * (a[i] + b[i]); l[i] += g * (o == 0 ? mid : a[i]); r[i] += g * (o == 0 ? mid : b[i]); } weight += 0.45f * g * g;
+    }
+    renderSource (e, 0, note, l, r, n);
+    if (weight > 1.001f) { const float g = 1.0f / std::sqrt (weight); for (int i = 0; i < n; ++i) { l[i] *= g; r[i] *= g; } }
     if (const float nz = get (pNoise) * 0.01f; nz > 0.002f && ! isModel())
         for (int i = 0; i < n; ++i) { const float a = e.rnd(), b = e.rnd(); l[i] += a * nz * nz * 0.5f; r[i] += b * nz * nz * 0.5f; }
 
@@ -697,6 +729,13 @@ void LayerBlock::output (juce::AudioBuffer<float>& buffer, int n) noexcept
 {
     float* l = mixL.data(); float* r = mixR.data();
     if (! anyActive()) { liveTime.store (-1.0f, std::memory_order_relaxed); }
+    // unison for what isn't a wave (a wave has its own)
+    if (const int u = juce::jmax (playing.unison, juce::roundToInt (get (pUni))); getChoice (pSource) != 0 && u > 1)
+    {
+        if (! crowded) crowd.reset(); crowded = true; const float d = juce::jmax (get (pUni) > 1.5f ? get (pDet) * 0.01f : 0.0f, playing.unison > 1 ? playing.detune : 0.0f);
+        crowd.process (l, r, n, juce::jmin (8, u), 3.0f + 60.0f * d * d + 12.0f * d, get (pSpread) * 0.01f);
+    }
+    else crowded = false;
     doRange (l, r, n);
 
     // width, place, level

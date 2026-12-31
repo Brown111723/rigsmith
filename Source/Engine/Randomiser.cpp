@@ -13,7 +13,7 @@ static std::vector<NodeType> builtInsFor (Category c)
         case Category::Drive:      return { NodeType::Overdrive, NodeType::Distortion, NodeType::Fuzz, NodeType::Boost, NodeType::Crusher };
         case Category::Eq:         return { NodeType::Eq };
         case Category::Filter:     return { NodeType::Wah };
-        case Category::Modulation: return { NodeType::Chorus, NodeType::Flanger, NodeType::Phaser, NodeType::Tremolo, NodeType::Vibe, NodeType::Rotary };
+        case Category::Modulation: return { NodeType::Chorus, NodeType::Dimension, NodeType::Flanger, NodeType::Phaser, NodeType::Tremolo, NodeType::Vibe, NodeType::Rotary };
         case Category::Delay:      return { NodeType::Delay };
         case Category::Reverb:     return { NodeType::Reverb };
         case Category::Pitch:      return { NodeType::Pitch };

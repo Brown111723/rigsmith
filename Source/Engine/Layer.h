@@ -5,6 +5,7 @@
 #include "Rhythm.h"
 #include "Dirt.h"
 #include "Recording.h"
+#include "Wide.h"
 
 namespace rig
 {
@@ -42,6 +43,7 @@ public:
         pRhythm,
         // the recording (after the rhythm, so everything before keeps its number)
         pSMode = pRhythm + RhythmIds::count, pSStart, pSEnd, pSPos, pSGrain, pSScatter, pSDensity, pSSpeed, pSRev, pSWave, pSKeys,
+        pOctDown, pOctUp,                                                    // the same an octave below, and above
         numLayerParams
     };
     enum SampleMode { Whole, Looped, Stretched, Grains, Slices };
@@ -133,6 +135,11 @@ private:
         float rnd() noexcept { seed = seed * 1664525u + 1013904223u; return (float) (int) seed * (1.0f / 2147483648.0f); }
     };
     std::array<LVoice, maxVoices> lv;
+    std::array<LVoice, maxVoices * 2> octave;        // the notes an octave below, then above
+    std::array<bool, maxVoices * 2> octaveOn {};
+    float octaveLevel (bool up) const noexcept;
+    void renderSource (LVoice&, int octaves, double note, float* l, float* r, int n) noexcept;
+    Crowd crowd; bool crowded = false;
     std::atomic<const Wavetable*> table { nullptr };
     std::vector<std::shared_ptr<const Wavetable>> keep;
     juce::String waveIs;
@@ -140,7 +147,7 @@ private:
     std::vector<std::shared_ptr<const Recording>> tapes;
     juce::String sampleIs;
     void startTape (LVoice&, int note) noexcept;
-    void renderTape (LVoice&, double note, double hz, float* l, float* r, int n) noexcept;
+    void renderTape (LVoice&, double note, double hz, int octaves, float* l, float* r, int n) noexcept;
     ModelVoice::Settings ms;
     const float* drive = nullptr;     // the layer that modulates this one, this chunk
     int driveLen = 0;

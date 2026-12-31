@@ -23,6 +23,8 @@ std::vector<ParamSpec> masterSpecs()
         Toggle ("playon", "Playing", false), Choice ("vmode", "Voices", { "Layers' own", "Poly", "Mono", "Legato" }, 0), P ("glide", "Glide", 0.0f, 5000.0f, 0.0f, "ms").mid (300.0f).fixed(), pc ("analog", "Analog", 20.0f, 5.0f, 50.0f),
         P ("tune", "Tune", -24.0f, 24.0f, 0.0f, "st").dec (2).fixed() };
     addRhythmSpecs (s, true);
+    for (auto& x : std::initializer_list<ParamSpec> { Toggle ("thickon", "Thicker", false), P ("unison", "Unison", 1.0f, 8.0f, 3.0f).dec (0).rand (2.0f, 5.0f), pc ("detune", "Detune", 22.0f, 10.0f, 40.0f), pc ("octdown", "Octave below", 0.0f, 0.0f, 45.0f), pc ("octup", "Octave above", 0.0f, 0.0f, 30.0f),
+                                                      Toggle ("wideon", "Wide", false), pc ("dimension", "Dimension", 0.0f, 10.0f, 80.0f), pc ("dimsize", "Size", 40.0f, 15.0f, 80.0f) }) s.push_back (x);
     jassert ((int) s.size() == MasterBlock::numMasterParams);
     return s;
 }
@@ -33,8 +35,15 @@ MasterBlock::MasterBlock() : Block (NodeType::Master, masterSpecs()) {}
 std::vector<std::pair<juce::String, std::vector<int>>> MasterBlock::panelGroups() const
 {
     using R = RhythmIds;
-    return { { "Dirt", { pDrive, pTone, pDirtMix, pDirtOut } }, { "Filter", { pFCut, pFRes, pFEnv, pFKey } }, { "Tape", { pWarble, pFlutter, pAge, pHiss, pDrops } }, { "Glue", { pSqueeze, pWeight, pMono, pWidth, pOut } },
+    return { { "Dirt", { pDrive, pTone, pDirtMix, pDirtOut } }, { "Filter", { pFCut, pFRes, pFEnv, pFKey } }, { "Tape", { pWarble, pFlutter, pAge, pHiss, pDrops } }, { "Glue", { pSqueeze, pWeight, pOut } }, { "Thicker", { pUnison, pDetune, pOctDown, pOctUp } }, { "Wide", { pWidth, pDim, pDimSize, pMono } },
              { "Playing", { pGlide, pAnalog, pTune } }, { "Rhythm", { pRhythm + R::Steps, pRhythm + R::Swing, pRhythm + R::Depth, pRhythm + R::Length, pRhythm + R::Shape, pRhythm + R::Chance } } };
+}
+
+void MasterBlock::fromState (const juce::ValueTree& v)
+{
+    Block::fromState (v);
+    // (before 0.43 the width was part of the glue)
+    if (! v.hasProperty ("p_wideon")) set (pWideOn, get (pGlueOn));
 }
 
 juce::String MasterBlock::formatValue (int i, float v) const
@@ -48,7 +57,7 @@ juce::String MasterBlock::formatValue (int i, float v) const
 
 void MasterBlock::prepareImpl (double sr, int)
 {
-    filter.clear(); env.kill(); keysDown = 0; down.fill (false);
+    filter.clear(); env.kill(); wide.prepare (sr); keysDown = 0; down.fill (false);
     for (auto& d : dirt) d.reset();
     for (auto& t : tape) t.assign ((size_t) juce::nextPowerOfTwo ((int) (sr * 3.0)), 0.0f);
     at = 0; delay = oldDelay = 0; speed = 1; backFade = 0; drop = dropTo = 1; stopGain = 1;
@@ -64,6 +73,7 @@ void MasterBlock::processImpl (juce::AudioBuffer<float>& buf, int n) noexcept
     {
         const bool p = on (pPlayOn);
         b->playing = { p ? getChoice (pVMode) - 1 : -1, p ? get (pGlide) : 0.0f, p ? get (pAnalog) : 0.0f, p ? get (pTune) : 0.0f };
+        if (on (pThickOn)) { b->playing.unison = juce::roundToInt (get (pUnison)); b->playing.detune = get (pDetune) * 0.01f; b->playing.down = get (pOctDown) * 0.01f; b->playing.up = get (pOctUp) * 0.01f; }
     }
     // the keys: the filter's envelope, and where a rhythm that starts with the key starts
     rhythm.begin (*this, pRhythm, 4, sr, (double) bpmIfFree.load (std::memory_order_relaxed));
@@ -137,9 +147,9 @@ void MasterBlock::processImpl (juce::AudioBuffer<float>& buf, int n) noexcept
     else { speed = 1; delay = 0; }
     if (on (pGlueOn))
     {
-        const float s = get (pSqueeze) * 0.01f, weight = get (pWeight) * 0.01f, w = get (pWidth) * 0.01f, out = dbToGain (get (pOut)), mono = get (pMono);
+        const float s = get (pSqueeze) * 0.01f, weight = get (pWeight) * 0.01f, out = dbToGain (get (pOut));
         const float thr = dbToGain (-6.0f - 26.0f * s), ratio = 1.0f - 1.0f / (1.0f + 5.0f * s), makeup = dbToGain (s * 9.0f);
-        const float atk = 1.0f - std::exp (-1.0f / (0.012f * (float) sr)), rel = 1.0f - std::exp (-1.0f / (0.16f * (float) sr)), wk = 1.0f - std::exp (-tau * 85.0f / (float) sr), mk = 1.0f - std::exp (-tau * mono / (float) sr);
+        const float atk = 1.0f - std::exp (-1.0f / (0.012f * (float) sr)), rel = 1.0f - std::exp (-1.0f / (0.16f * (float) sr)), wk = 1.0f - std::exp (-tau * 85.0f / (float) sr);
         for (int i = 0; i < n; ++i)
         {
             const float pk = juce::jmax (std::abs (l[i]), std::abs (r[i])), over = pk > thr ? 20.0f * std::log10 (pk / thr) * ratio : 0.0f;
@@ -149,12 +159,20 @@ void MasterBlock::processImpl (juce::AudioBuffer<float>& buf, int n) noexcept
             // weight: the bottom, thickened and pushed forward
             lowL += wk * (a - lowL); lowR += wk * (b - lowR); wl += wk * (lowL - wl); wr += wk * (lowR - wr);
             a += dsp::fastTanh (wl * (1.0f + 3.0f * weight)) * weight * 0.9f; b += dsp::fastTanh (wr * (1.0f + 3.0f * weight)) * weight * 0.9f;
-            const float mid = 0.5f * (a + b); float side = 0.5f * (a - b);
-            if (mono > 21.0f) { sideLp += mk * (side - sideLp); const float h = side - sideLp; sideLp2 += mk * (h - sideLp2); side = h - sideLp2; }
-            side *= w;
-            l[i] = (mid + side) * out; r[i] = (mid - side) * out;
+            l[i] = a * out; r[i] = b * out;
         }
         liveSqueeze.store (sq, std::memory_order_relaxed);
+    }
+    if (on (pWideOn) && l != r)
+    {
+        const float w = get (pWidth) * 0.01f, mono = get (pMono), mk = 1.0f - std::exp (-tau * mono / (float) sr);
+        if (const float d = get (pDim) * 0.01f; d > 0.002f || dimmed) { dimmed = d > 0.002f; wide.process (l, r, n, d, get (pDimSize) * 0.01f, 0.4f, juce::jmax (90.0f, mono)); }
+        for (int i = 0; i < n; ++i)
+        {
+            const float mid = 0.5f * (l[i] + r[i]); float side = 0.5f * (l[i] - r[i]);
+            if (mono > 21.0f) { sideLp += mk * (side - sideLp); const float h = side - sideLp; sideLp2 += mk * (h - sideLp2); side = h - sideLp2; }
+            side *= w; l[i] = mid + side; r[i] = mid - side;
+        }
     }
     if (rhythm.on) rhythm.gate (l, r, n);
     liveStep.store ((keysDown > 0 || RigIo::ppq >= 0.0) ? rhythm.liveIndex() : -1, std::memory_order_relaxed);

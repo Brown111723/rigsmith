@@ -63,11 +63,13 @@ float score (const Traits& t, Job job)
     // hiss, and nothing up there at all
     s -= 7.0f * outside (t.v[T::Air], low ? -50.0f : -42.0f, held ? -20.0f : -22.0f, 3.0f) * (t.v[T::Air] > -30 ? 1.0f : 0.45f);
     s -= 4.0f * outside (t.v[T::Upper], low ? -40.0f : -30.0f, -7.0f, 4.0f);
+    // harsh: a held sound with its weight where the ear is sorest
+    if (held) s -= 5.0f * outside (t.v[T::Upper], -90.0f, -12.0f, 2.0f);
     // all rumble, or no weight
     s -= 5.0f * outside (t.v[T::Sub], held ? -40.0f : -14.0f, held ? -2.0f : -0.8f, held ? 6.0f : 0.8f + (t.v[T::Sub] < -5 ? 4.0f : 0.0f));
     s -= 4.0f * outside (juce::jmax (t.v[T::Low], t.v[T::Middle]), low ? -14.0f : -11.0f, 0.0f, 3.0f);
     // it should go somewhere
-    if (beat) { s -= 6.0f * outside (t.v[T::Jumps], 0.7f, 9.0f, 0.7f); s -= 3.0f * outside (t.v[T::Moves], 5.0f, 14.0f, 2.0f); s += juce::jmin (5.0f, 5.0f * t.v[T::Wander]); }
+    if (beat) { s -= 6.0f * outside (t.v[T::Jumps], 0.7f, 5.2f, 0.9f); s -= 3.0f * outside (t.v[T::Moves], 5.0f, 14.0f, 2.0f); s += juce::jmin (5.0f, 5.0f * t.v[T::Wander]); }
     else s += juce::jmin (6.0f, 8.0f * t.v[T::Wander]) + (held ? juce::jmin (4.0f, t.v[T::Moves]) : 0.0f);
     if (held) s -= 4.0f * outside (t.v[T::Jumps], 0.0f, 1.5f, 1.0f);
     // width, but with a middle
@@ -81,10 +83,10 @@ juce::File& Taste::home() { static juce::File f = juce::File::getSpecialLocation
 Taste& Taste::get() { static Taste t; return t; }
 Taste::Taste()
 {
-    static const struct { float weight; const char* t; } rated[] {
+    static const struct { float weight; const char* t; Job job = Job::Beat; } rated[] {
 #include "JudgeRated.inc"
     };
-    for (auto& x : rated) { Note n; n.t = Traits::read (x.t); n.job = Job::Beat; n.weight = x.weight; given.push_back (n); }
+    for (auto& x : rated) { Note n; n.t = Traits::read (x.t); n.job = x.job; n.weight = x.weight; given.push_back (n); }
     juce::StringArray lines; lines.addLines (home().loadFileAsString());
     for (auto& l : lines) { const auto w = juce::StringArray::fromTokens (l, "\t", ""); if (w.size() < 4) continue; Note n; n.t = Traits::read (w[2]); n.job = (Job) juce::jlimit (0, 4, w[1].getIntValue()); n.weight = juce::jlimit (-1.0f, 1.0f, w[0].getFloatValue()); n.name = w[3]; if (n.t.ok) own.push_back (n); }
 }
@@ -102,18 +104,21 @@ void Taste::forget() { const juce::ScopedLock sl (lock); own.clear(); home().del
 float Taste::lean (const Traits& t, Job j) const
 {
     if (! t.ok) return 0; const juce::ScopedLock sl (lock); double up = 0, w = 0.35;
-    auto count = [&] (const std::vector<Note>& v, double much) { for (auto& n : v) { const float d = apart (n.t, t); const double k = std::exp (-0.5 * d * d / 0.55) * much * (n.job == j || j == Job::Any ? 1.0 : 0.35); up += k * n.weight; w += k; } };
-    count (given, 0.5); count (own, 1.0);
+    auto count = [&] (const std::vector<Note>& v, double much) { for (auto& n : v) { const float d = apart (n.t, t); const double k = std::exp (-0.5 * d * d / 0.4) * much * (n.job == j || j == Job::Any ? 1.0 : 0.35); up += k * n.weight; w += k; } };
+    // (the hundred it came with are a start: what the player says here counts for more)
+    count (given, 0.4); count (own, 3.0);
     return (float) (12.0 * up / w);
 }
 
 std::vector<Entry> choose (std::vector<Entry> v, int howMany)
 {
-    std::vector<Entry> out;
+    std::vector<Entry> out; float top = -1.0e9f; for (auto& e : v) top = juce::jmax (top, e.score);
+    // (under this one is only taken when nothing over it is left)
+    const float floor = top - 10.0f;
     while ((int) out.size() < howMany && ! v.empty())
     {
         size_t best = 0; float most = -1.0e9f;
-        for (size_t i = 0; i < v.size(); ++i) { float near = 2.0f; for (auto& o : out) near = juce::jmin (near, apart (o.traits, v[i].traits)); const float x = v[i].score + (out.empty() ? 0.0f : 9.0f * juce::jmin (1.2f, near)); if (x > most) { most = x; best = i; } }
+        for (size_t i = 0; i < v.size(); ++i) { float near = 2.0f; for (auto& o : out) near = juce::jmin (near, apart (o.traits, v[i].traits)); const float x = (v[i].score < floor ? -500.0f : 0.0f) + v[i].score + (out.empty() ? 0.0f : 9.0f * juce::jmin (1.2f, near)); if (x > most) { most = x; best = i; } }
         out.push_back (std::move (v[best])); v.erase (v.begin() + (juce::int64) best);
     }
     return out;
@@ -134,7 +139,7 @@ struct Contest::Worker : juce::Thread
             const double t = juce::Time::getMillisecondCounterHiRes() - c.began; if ((t > c.limit && c.done.load() >= 12) || (t > 2 * c.limit && c.done.load() >= 4)) break;
             const int i = c.next++; if (i >= c.target) break;
             Entry e; const bool good = make (i, e);
-            if (good && e.traits.ok) { e.score = score (e.traits, c.job) + Taste::get().lean (e.traits, c.job); const juce::ScopedLock sl (c.lock); c.entries.push_back (std::move (e)); }
+            if (good && e.traits.ok) { e.score = score (e.traits, c.job) + Taste::get().lean (e.traits, c.job) - e.against; const juce::ScopedLock sl (c.lock); c.entries.push_back (std::move (e)); }
             ++c.done;
         }
     }

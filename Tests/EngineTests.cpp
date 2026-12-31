@@ -502,7 +502,7 @@ int main (int argc, char** argv)
         std::printf ("--- built-in effects\n");
         const NodeType all[] = { NodeType::Gate, NodeType::Comp, NodeType::Limiter, NodeType::Expander, NodeType::Transient,
                                  NodeType::Swell, NodeType::Overdrive, NodeType::Fuzz, NodeType::Boost, NodeType::Crusher,
-                                 NodeType::Eq, NodeType::Wah, NodeType::Chorus, NodeType::Flanger, NodeType::Phaser,
+                                 NodeType::Eq, NodeType::Wah, NodeType::Dimension, NodeType::Chorus, NodeType::Flanger, NodeType::Phaser,
                                  NodeType::Tremolo, NodeType::Vibe, NodeType::Rotary, NodeType::Delay, NodeType::Reverb,
                                  NodeType::Pitch, NodeType::Gain, NodeType::Ir };
         for (auto t : all)

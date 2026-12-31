@@ -16,7 +16,7 @@ static const std::pair<NodeType, const char*> typeNames[] = {
     { NodeType::Amp, "amp" }, { NodeType::AcousticBody, "acousticbody" }, { NodeType::AcousticPre, "acousticpre" },
     { NodeType::VoiceStrip, "voicestrip" }, { NodeType::DeEsser, "deesser" }, { NodeType::PitchCorrect, "pitchcorrect" },
     { NodeType::Harmonizer, "harmonizer" }, { NodeType::TubeAmp, "tubeamp" }, { NodeType::Send, "send" }, { NodeType::Return, "return" }, { NodeType::Synth, "synth" }, { NodeType::Sampler, "sampler" },
-    { NodeType::Punish, "punish" }, { NodeType::Motion, "motion" }, { NodeType::Engine, "engine" }, { NodeType::Layer, "layer" }, { NodeType::Master, "synmaster" }, { NodeType::Cloud, "cloud" }, { NodeType::Object, "object" }
+    { NodeType::Dimension, "dimension" }, { NodeType::Punish, "punish" }, { NodeType::Motion, "motion" }, { NodeType::Engine, "engine" }, { NodeType::Layer, "layer" }, { NodeType::Master, "synmaster" }, { NodeType::Cloud, "cloud" }, { NodeType::Object, "object" }
 };
 
 const std::vector<NodeType>& sourceTypes()
@@ -33,7 +33,7 @@ const std::vector<std::pair<juce::String, std::vector<NodeType>>>& builtInGroups
         { "Amp & Cabinet",  { NodeType::TubeAmp, NodeType::Amp, NodeType::Cab } },
         { "Bass",           { NodeType::BassDrive } },
         { "EQ & Filter",    { NodeType::Eq, NodeType::Wah } },
-        { "Modulation",     { NodeType::Chorus, NodeType::Flanger, NodeType::Phaser, NodeType::Tremolo, NodeType::Vibe, NodeType::Rotary, NodeType::Motion } },
+        { "Modulation",     { NodeType::Dimension, NodeType::Chorus, NodeType::Flanger, NodeType::Phaser, NodeType::Tremolo, NodeType::Vibe, NodeType::Rotary, NodeType::Motion } },
         { "Delay & Reverb", { NodeType::Delay, NodeType::Reverb, NodeType::Cloud, NodeType::Object } },
         { "Pitch",          { NodeType::Pitch } },
         { "Acoustic & Vocal", { NodeType::AcousticBody, NodeType::AcousticPre, NodeType::VoiceStrip, NodeType::DeEsser, NodeType::PitchCorrect, NodeType::Harmonizer } },
@@ -72,6 +72,7 @@ juce::String builtInMenuName (NodeType t)
         case NodeType::Eq:        return "Studio EQ";
         case NodeType::Wah:       return "Wah / Auto-Wah";
         case NodeType::Chorus:    return "Chorus";
+        case NodeType::Dimension: return "Dimension (wide and thick, no reverb)";
         case NodeType::Flanger:   return "Flanger";
         case NodeType::Phaser:    return "Phaser";
         case NodeType::Tremolo:   return "Tremolo";
@@ -132,6 +133,7 @@ juce::String builtInBlurb (NodeType t)
         case NodeType::Eq:        return "Draggable parametric bands";
         case NodeType::Wah:       return "Pedal, envelope or LFO wah";
         case NodeType::Chorus:    return "Classic shimmering chorus";
+        case NodeType::Dimension: return "Turns something thin or mono wide and thick, with no reverb and no wobble. In mono it leaves the sound as it was";
         case NodeType::Flanger:   return "Jet sweeps with feedback";
         case NodeType::Phaser:    return "Swirling phase stages";
         case NodeType::Tremolo:   return "Volume or harmonic tremolo";
@@ -230,7 +232,7 @@ Category categoryForBuiltIn (NodeType t)
         case NodeType::Ir:                                                       return Category::Cab;
         case NodeType::Eq:                                                       return Category::Eq;
         case NodeType::Wah:                                                      return Category::Filter;
-        case NodeType::Chorus: case NodeType::Flanger: case NodeType::Phaser: case NodeType::Tremolo:
+        case NodeType::Dimension: case NodeType::Chorus: case NodeType::Flanger: case NodeType::Phaser: case NodeType::Tremolo:
         case NodeType::Vibe: case NodeType::Rotary: case NodeType::Modulator:    return Category::Modulation;
         case NodeType::Delay:                                                    return Category::Delay;
         case NodeType::Reverb:                                                   return Category::Reverb;

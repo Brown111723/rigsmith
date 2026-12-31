@@ -268,6 +268,13 @@ namespace
             fp ("Widener", "Very subtle stereo widening", { { "rate", 0.25f }, { "depth", 20 }, { "delay", 14 }, { "width", 100 }, { "mix", 45 } }),
             fp ("Vibrato", "Fully wet: pitch wobble only", { { "rate", 5 }, { "depth", 35 }, { "delay", 6 }, { "width", 0 }, { "mix", 100 } }),
         };
+        m[NodeType::Dimension] = {
+            fp ("Wide", "Opens a sound up and leaves its middle alone", { { "amount", 65 }, { "size", 40 }, { "move", 30 }, { "low", 140 }, { "width", 100 } }),
+            fp ("Mono to huge", "For something thin: thick, and as wide as it goes", { { "amount", 100 }, { "size", 55 }, { "move", 45 }, { "low", 120 }, { "width", 130 } }),
+            fp ("Close", "Short and tight: size without the sense of a space", { { "amount", 60 }, { "size", 10 }, { "move", 10 }, { "low", 180 }, { "width", 100 } }),
+            fp ("Slow sway", "Long and drifting: pads and strings", { { "amount", 75 }, { "size", 85 }, { "move", 85 }, { "low", 160 }, { "width", 115 } }),
+            fp ("Bass, wide on top", "The bottom stays exactly where it was", { { "amount", 70 }, { "size", 35 }, { "move", 20 }, { "low", 320 }, { "width", 100 } }),
+        };
         m[NodeType::Flanger] = {
             fp ("Jet", "Slow sweep, lots of feedback", { { "rate", 0.15f }, { "depth", 85 }, { "manual", 2 }, { "feedback", 75 }, { "mix", 50 } }),
             fp ("Silky flange", "Classic, silky", { { "rate", 0.3f }, { "depth", 70 }, { "manual", 1.5f }, { "feedback", 45 }, { "mix", 50 } }),

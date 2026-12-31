@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Wide.h"
 #include "Synth.h"
 #include "Rhythm.h"
 #include "Dirt.h"
@@ -20,7 +21,10 @@ public:
         pTapeOn, pWarble, pFlutter, pAge, pHiss, pDrops, pStop,
         pGlueOn, pSqueeze, pWeight, pMono, pWidth, pOut,
         pPlayOn, pVMode, pGlide, pAnalog, pTune,
-        pRhythm, numMasterParams = pRhythm + RhythmIds::count
+        pRhythm,
+        pThickOn = pRhythm + RhythmIds::count, pUnison, pDetune, pOctDown, pOctUp,        // added to every layer
+        pWideOn, pDim, pDimSize,                                                      // (with Width and Mono, which are among Glue's numbers)
+        numMasterParams
     };
     juce::String getName() const override { return "Master"; }
     juce::String getDetail() const override { return {}; }
@@ -29,13 +33,14 @@ public:
     juce::String formatValue (int, float) const override;
     std::atomic<float> liveCut { 0 }, liveSqueeze { 0 }, liveWow { 0 }, bpmIfFree { 120.0f };
     std::atomic<int> liveStep { -1 };
+    void fromState (const juce::ValueTree&) override;
 
 protected:
     void prepareImpl (double, int) override;
     void processImpl (juce::AudioBuffer<float>&, int) noexcept override;
 
 private:
-    RhythmPlayer rhythm;
+    RhythmPlayer rhythm; Widener wide; bool dimmed = false;
     keys::FilterState filter; keys::Env env;
     int keysDown = 0; std::array<bool, 128> down {}; float note = 60, noteNow = 60;
     Dirt dirt[2]; float toneL = 0, toneR = 0;

@@ -81,6 +81,21 @@ public:
 
     /** phase 0..1, position 0..1 across the frames, mip from mipFor(). */
     float read (double phase, float position, int mip) const noexcept;
+    /** The same for many samples at one position: at (position, mip) (phase). */
+    struct Place
+    {
+        const float* a; const float* b; float between;
+        float operator() (double phase) const noexcept
+        {
+            const double x = phase * size; int i = (int) x; const float f = (float) (x - i); i &= size - 1; const int j = (i + 1) & (size - 1);
+            const float u = a[i] + (a[j] - a[i]) * f, v = b[i] + (b[j] - b[i]) * f; return u + (v - u) * between;
+        }
+    };
+    Place at (float position, int mip) const noexcept
+    {
+        const float p = juce::jlimit (0.0f, 1.0f, position) * (float) (frames - 1); const int f0 = (int) p, f1 = juce::jmin (f0 + 1, frames - 1);
+        const float* m = mips[(size_t) juce::jlimit (0, numMips - 1, mip)].data(); return { m + (size_t) f0 * size, m + (size_t) f1 * size, p - (float) f0 };
+    }
     /** The band limit for a note at hz (sr: the sample rate). */
     static int mipFor (double hz, double sr) noexcept;
     /** One frame, as drawn on the display (the most harmonics). */

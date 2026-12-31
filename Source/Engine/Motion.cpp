@@ -281,7 +281,7 @@ juce::AudioBuffer<float> MotionBlock::makeImpulse (int ir, float size, float ton
     Motion builds the IR and hands it to the convolution (which swaps it in without a click). */
 struct MotionBlock::Shared
 {
-    juce::dsp::Convolution conv { juce::dsp::Convolution::NonUniform { 512 } };
+    juce::dsp::Convolution conv { juce::dsp::Convolution::NonUniform { 2048 } };
     std::atomic<int> ir { 0 };
     std::atomic<float> size { 1.0f }, tone { 0.5f }, bpm { 120.0f };
     std::atomic<bool> reverse { false };
@@ -529,10 +529,11 @@ void MotionBlock::prepareImpl (double sr, int maxBlock)
     }
     dw = cw = preW = 0;
     dTime[0] = dTime[1] = 0.0f;
-    follower = glueEnv = 0.0f;
+    follower = glueEnv = glueNow = 0.0f; glueTo = 1.0f;
     lowShelf.reset(); highShelf.reset();
     eqWatch.invalidate();
-    shared->conv.prepare ({ sr, (juce::uint32) juce::jmax (1, maxBlock), 2 });
+    shared->conv.prepare ({ sr, (juce::uint32) turnSize, 2 });
+    turnIn.setSize (2, turnSize); turnOut.setSize (2, turnSize); turnIn.clear(); turnOut.clear(); turnAt = 0;
     shared->rate = sr;
     shared->wanted = shared->wanted.load() + 1;   // at this rate: build again
     IrWorker::get().poke();
@@ -606,11 +607,15 @@ void MotionBlock::filter (float* l, float* r, int n) noexcept
         return;
     }
     const int combLen = (int) comb[0].size();
+    float fc = 1000.0f, a1 = 0, a2 = 0, a3 = 0;
     for (int i = 0; i < n; ++i)
     {
-        // the cutoff: closed at `base`, opened by the mover across six octaves
-        const float m = mover[(size_t) i];
-        const float fc = juce::jlimit (30.0f, (float) sampleRate * 0.45f, base * std::pow (2.0f, m * filt * 6.0f + (1.0f - filt) * 6.0f));
+        // the cutoff: closed at `base`, opened by the mover across six octaves (looked at every eighth sample: it glides)
+        if ((i & 7) == 0)
+        {
+            fc = juce::jlimit (30.0f, (float) sampleRate * 0.45f, base * std::exp2 (mover[(size_t) i] * filt * 6.0f + (1.0f - filt) * 6.0f));
+            if (type != 3) { const float gg = std::tan (juce::MathConstants<float>::pi * fc / (float) sampleRate); a1 = 1.0f / (1.0f + gg * (gg + k)); a2 = gg * a1; a3 = gg * a2; }
+        }
         float* xs[2] { l + i, r + i };
         if (type == 3)
         {
@@ -631,8 +636,6 @@ void MotionBlock::filter (float* l, float* r, int n) noexcept
             cw = (cw + 1) % combLen;
             continue;
         }
-        const float gg = std::tan (juce::MathConstants<float>::pi * fc / (float) sampleRate);
-        const float a1 = 1.0f / (1.0f + gg * (gg + k)), a2 = gg * a1, a3 = gg * a2;
         for (int c = 0; c < 2; ++c)
         {
             const float x = *xs[c];
@@ -705,18 +708,25 @@ void MotionBlock::space (juce::AudioBuffer<float>& b, int n) noexcept
         s.wanted = s.wanted.load() + 1;
     }
     if (mix < 0.001f || ! s.loaded.load()) return;
-    // the wet: the convolution of what reaches Space
-    for (int c = 0; c < 2; ++c) wet.copyFrom (c, 0, b, c, 0, n);
-    juce::dsp::AudioBlock<float> blk (wet.getArrayOfWritePointers(), 2, (size_t) n);
-    if (const juce::SpinLock::ScopedTryLockType sl (s.door); sl.isLocked() && s.waiting)
+    // the wet: the convolution of what reaches Space, 256 samples at a time however small the pieces come (Synsmith's are
+    // 64 or fewer, and each would cost as much as all of them); the 5 ms that takes comes off the pre-delay
+    for (int i = 0; i < n;)
     {
-        s.waiting = false;
-        s.conv.loadImpulseResponse (std::move (s.fresh), s.freshRate, juce::dsp::Convolution::Stereo::yes, juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::yes);
+        const int m = juce::jmin (n - i, turnSize - turnAt);
+        for (int c = 0; c < 2; ++c) { wet.copyFrom (c, i, turnOut, c, turnAt, m); turnIn.copyFrom (c, turnAt, b, c, i, m); }
+        i += m; if ((turnAt += m) < turnSize) continue;
+        turnAt = 0; for (int c = 0; c < 2; ++c) turnOut.copyFrom (c, 0, turnIn, c, 0, turnSize);
+        if (const juce::SpinLock::ScopedTryLockType sl (s.door); sl.isLocked() && s.waiting)
+        {
+            s.waiting = false;
+            s.conv.loadImpulseResponse (std::move (s.fresh), s.freshRate, juce::dsp::Convolution::Stereo::yes, juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::yes);
+        }
+        juce::dsp::AudioBlock<float> blk (turnOut.getArrayOfWritePointers(), 2, (size_t) turnSize);
+        s.conv.process (juce::dsp::ProcessContextReplacing<float> (blk));
     }
-    s.conv.process (juce::dsp::ProcessContextReplacing<float> (blk));
     // the pre-delay: a ring after the convolution (moving it never rebuilds the IR)
     const int mask = (int) preRing[0].size() - 1;
-    const int pre = juce::jlimit (0, mask - 1, (int) (getChoice (pPreSync) == 0 ? get (pIrPre) * 0.001 * sampleRate : 60.0 / tempo() * sampleRate / (double) (32 >> getChoice (pPreSync))));
+    const int pre = juce::jlimit (0, mask - 1, -turnSize + (int) (getChoice (pPreSync) == 0 ? get (pIrPre) * 0.001 * sampleRate : 60.0 / tempo() * sampleRate / (double) (32 >> getChoice (pPreSync))));
     const float g = mix * 1.4f;
     for (int c = 0; c < 2; ++c)
     {
@@ -753,10 +763,9 @@ void MotionBlock::finish (float* l, float* r, int n) noexcept
         {
             const float lv = juce::jmax (std::abs (xl), std::abs (xr));
             glueEnv += (lv > glueEnv ? att : rel) * (lv - glueEnv);
-            const float db = gainToDb (glueEnv);
-            const float gr = db > thr ? (thr + (db - thr) / ratio) - db : 0.0f;
-            const float g = dbToGain (gr) * makeup;
-            xl *= g; xr *= g;
+            if ((i & 7) == 0) { const float db = gainToDb (glueEnv); glueTo = dbToGain (db > thr ? (thr + (db - thr) / ratio) - db : 0.0f) * makeup; if (glueNow <= 0.0f) glueNow = glueTo; }
+            glueNow += (glueTo - glueNow) * 0.2f;
+            xl *= glueNow; xr *= glueNow;
         }
         if (std::abs (width - 1.0f) > 0.005f)
         {
@@ -784,6 +793,7 @@ void MotionBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
     const float panAmt = get (pPan) * 0.01f, swing = other != nullptr ? other->swing : get (pSwing) * 0.01f, smooth = get (pSmooth) * 0.01f;
     const float glide = 1.0f - std::exp (-1.0f / (float) ((0.0015 + 0.03 * smooth) * sampleRate));
     const int fsrc = getChoice (pFSrc);
+    const bool pumps = get (pPump) > 0.001f;
     float dg, wg;
     {
         const float m = juce::jlimit (0.0f, 1.0f, get (pMix) * 0.01f);
@@ -823,7 +833,7 @@ void MotionBlock::processImpl (juce::AudioBuffer<float>& b, int n) noexcept
         level += (want - level) * glide;
         lev[(size_t) i] = level;
         panT[(size_t) i] = panAmt * (ownPan ? get (pP1 + at) * 2.0f - 1.0f : ((at / 2) % 2 == 0 ? -1.0f : 1.0f) * target);
-        pump[(size_t) i] = target > 0.5f ? std::exp (-4.0f * (float) frac) : 0.0f;
+        pump[(size_t) i] = pumps && target > 0.5f ? std::exp (-4.0f * (float) frac) : 0.0f;
         follower += follow * (juce::jmax (std::abs (inL[i]), std::abs (inR[i])) - follower);
         if (fsrc == 3) cutNow += (get (pC1 + at) - cutNow) * glide;
         mover[(size_t) i] = fsrc == 0 ? level

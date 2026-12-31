@@ -225,6 +225,9 @@ namespace icons
     juce::Path selectAll();
     juce::Path redo();
     juce::Path loopSelection();
+    juce::Path pin();         // keeps a window on top
+    juce::Path star();
+    juce::Path eye (bool open);
     juce::Path popOut();      // an arrow to the north-east
     juce::Path bend();        // audio bent onto the grid
     juce::Path fit();         // zoom to fit

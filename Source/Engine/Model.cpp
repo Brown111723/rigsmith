@@ -1,5 +1,8 @@
 #include "Model.h"
 #include <juce_dsp/juce_dsp.h>
+#if JUCE_INTEL
+ #include <xmmintrin.h>
+#endif
 
 namespace rig
 {
@@ -61,6 +64,12 @@ struct Tables
     }
 };
 const Tables& tables() { static const Tables t; return t; }
+struct Logs
+{
+    float r[ModelVoice::numKinds][2][ModelVoice::maxModes];
+    Logs() { const auto& T = tables(); for (int k = 0; k < ModelVoice::numKinds; ++k) for (int e = 0; e < 2; ++e) for (int i = 0; i < ModelVoice::maxModes; ++i) r[k][e][i] = std::log (T.r[k][e][i]); }
+};
+const Logs& logs() { static const Logs l; return l; }
 }
 
 const juce::StringArray& ModelVoice::kindNames() { static const juce::StringArray n { "Bars and plates", "Bells and gongs", "Strings and cables", "Skins", "Pipes and throats", "Springs and chains" }; return n; }
@@ -85,7 +94,7 @@ int ModelVoice::modeRatios (const Settings& s, float* out, int n) noexcept
 void ModelVoice::prepare (double r)
 {
     sr = r;
-    tables();
+    tables(); logs();
     line.assign ((size_t) juce::nextPowerOfTwo ((int) (sr / 7.0)), 0.0f);
     line2.assign (line.size(), 0.0f);
     reset();
@@ -120,50 +129,81 @@ void ModelVoice::start (double, float velocity, bool fresh, juce::uint32 sd) noe
     bounce = 0;
 }
 
+namespace
+{
+/** cos and sin of 0..pi, good to a millionth: plain sums, so a whole bank goes at once. */
+inline void turn (float x, float& c, float& s) noexcept
+{
+    const float y = x - 0.5f * pi, z = y * y;       // -pi/2..pi/2: cos x = -sin y, sin x = cos y
+    c = -y * (1.0f + z * (-1.6666667e-1f + z * (8.3333310e-3f + z * (-1.9840874e-4f + z * (2.7525562e-6f - z * 2.3889859e-8f)))));
+    s = 1.0f + z * (-0.5f + z * (4.1666667e-2f + z * (-1.3888889e-3f + z * (2.4801587e-5f + z * (-2.7557319e-7f + z * 2.0876757e-9f)))));
+}
+}
+
 void ModelVoice::design (const Settings& s, double hz) noexcept
 {
+    const float sag = s.kind == Skin ? 1.0f + 0.55f * (0.35f + s.morph) * juce::jmin (1.0f, loud * 1.6f) : 1.0f;    // struck hard, a skin starts sharp
+    auto near = [] (float a, float b) { return std::abs (a - b) < 2.0e-4f; };
+    const bool still = designed && s.kind == made.kind && near (s.morph, made.morph) && near (s.size, made.size) && near (s.stiff, made.stiff) && near (s.material, made.material)
+                       && near (s.place, made.place) && near (s.earL, made.earL) && near (s.earR, made.earR) && near (s.chaos, made.chaos) && std::abs (s.ring - made.ring) < 0.002f * made.ring;
+    const float step = tau / (float) sr;
+    if (designed && s.kind == made.kind)
+    {
+        // a moving knob is followed every other time (1.3 ms): nobody hears the difference
+        const float want = (float) hz * sag * std::exp (-refLog), off = std::abs (want / madeBase - 1.0f);
+        const bool far = off > 0.004f;
+        if (! (still && ! far) && --wait > 0) return;
+        if (still && ! far)
+        {
+            if (std::abs (want - base) < 1.0e-5f * base) return;
+            base = want;
+            for (int k = 0; k < partials; ++k) { float c, q; turn (juce::jmin (pi, fr[(size_t) k] * want * step), c, q); cc[(size_t) k] = rr[(size_t) k] * c; ss[(size_t) k] = rr[(size_t) k] * q; }
+            return;
+        }
+    }
+    wait = 2; made = s;
     // which mode sounds as the note: a bigger thing has more of itself below it
-    const auto& T = tables();
+    const auto& T = logs();
     const float bend = std::exp2 ((s.stiff - 0.5f) * 1.1f);
     const auto m = material (s.material);
     const float big = clip01 (s.size);
     float deep = big * (s.kind == Bell ? 5.0f : s.kind == Coil ? 7.0f : 4.0f);
     // it settles on whole modes (in tune) and slides between them
     { const float f = std::floor (deep), x = clip01 ((deep - f - 0.25f) * 2.0f); deep = f + x * x * (3.0f - 2.0f * x); }
-    auto ratio = [&] (int i) { return std::pow (std::exp (mix (std::log (T.r[s.kind][0][i]), std::log (T.r[s.kind][1][i]), clip01 (s.morph))), bend); };
+    auto ratio = [&] (int i) { return mix (T.r[s.kind][0][i], T.r[s.kind][1][i], clip01 (s.morph)) * bend; };       // (all in logs)
     const int di = (int) deep;
-    const float ref = std::exp (mix (std::log (ratio (di)), std::log (ratio (juce::jmin (di + 1, maxModes - 1))), deep - (float) di));
-    const float sag = s.kind == Skin ? 1.0f + 0.55f * (0.35f + s.morph) * juce::jmin (1.0f, loud * 1.6f) : 1.0f;    // struck hard, a skin starts sharp
-    const float base = (float) hz / ref * sag;
-    const float nyq = (float) sr * 0.46f;
-    const float t60 = juce::jmax (0.02f, s.ring * m.ring);
+    refLog = mix (ratio (di), ratio (juce::jmin (di + 1, maxModes - 1)), deep - (float) di);
+    base = madeBase = (float) hz * sag * std::exp (-refLog);
+    const float nyq = (float) sr * 0.46f, baseLog = std::log (base / 220.0f);
+    const float t60 = juce::jmax (0.02f, s.ring * m.ring), placeAt = pi * juce::jlimit (0.03f, 0.97f, s.place), lean1 = -0.55f + 0.46f * m.bright;
     partials = 0;
     float energy = 0.0f;
     for (int i = 0; i < maxModes; ++i)
     {
-        const float rr = ratio (i), f = base * rr;
+        const float rl = ratio (i), up = rl - refLog, r = std::exp (rl), f = base * r;
         const float w = (float) i + 1.5f;
-        const float place = std::sin (pi * w * juce::jlimit (0.03f, 0.97f, s.place));
+        const float place = std::sin (w * placeAt);
         const float eL = std::sin (pi * w * s.earL + 0.4f), eR = std::sin (pi * w * s.earR + 0.4f);
         const float wide = juce::jmin (1.0f, f / 700.0f);      // the lows stay in the middle
         const float mid = 0.72f;
-        const float tilt = std::pow (rr / ref, -0.55f + 0.46f * m.bright) * (rr < ref ? std::pow (rr / ref, 0.55f) : 1.0f);
+        const float tilt = std::exp (up * (up < 0.0f ? lean1 + 0.55f : lean1));
         // the highs die sooner, by material; a big thing holds its lows
-        const float ti = t60 / (1.0f + m.damp * std::pow (f / 220.0f, 0.9f)) * (1.0f + 0.7f * big * juce::jmin (1.0f, 90.0f / juce::jmax (20.0f, f)));
-        const float R = std::exp (-6.91f / (ti * (float) sr));
+        const float ti = t60 / (1.0f + m.damp * std::exp (0.9f * (baseLog + rl))) * (1.0f + 0.7f * big * juce::jmin (1.0f, 90.0f / juce::jmax (20.0f, f)));
+        const float R = std::exp (-6.91f / (ti * (float) sr)), build = std::sqrt (juce::jmax (1.0e-7f, 1.0f - R));
         for (int tw = 0; tw < 2; ++tw)
         {
             const size_t k = (size_t) (i * 2 + tw);
-            const float ff = f * (1.0f + (tw == 0 ? -0.5f : 0.5f) * split[(size_t) i] * (1.0f + 6.0f * s.chaos));
-            if (ff >= nyq || ff < 9.0f) { cc[k] = ss[k] = 0.0f; gin[k] = gk[k] = gl[k] = gr[k] = 0.0f; continue; }
-            cc[k] = R * std::cos (tau * ff / (float) sr);
-            ss[k] = R * std::sin (tau * ff / (float) sr);
+            fr[k] = r * (1.0f + (tw == 0 ? -0.5f : 0.5f) * split[(size_t) i] * (1.0f + 6.0f * s.chaos));
+            const float ff = base * fr[k];
+            if (ff >= nyq || ff < 9.0f) { rr[k] = cc[k] = ss[k] = 0.0f; gin[k] = gk[k] = gl[k] = gr[k] = 0.0f; continue; }
+            float c, q; turn (step * ff, c, q);
+            rr[k] = R; cc[k] = R * c; ss[k] = R * q;
             const float lean = 0.16f * wob[(size_t) i] * (tw == 0 ? 1.0f : -1.0f);
             gl[k] = tilt * mix (mid, eL * (tw == 0 ? 1.0f : 0.75f), wide) * (1.0f + lean);
             gr[k] = tilt * mix (mid, eR * (tw == 0 ? 0.75f : 1.0f), wide) * (1.0f - lean);
             // what keeps pushing at it builds up in proportion to its ring: even that out
             gk[k] = place * 0.9f + 0.1f;
-            gin[k] = gk[k] * std::sqrt (juce::jmax (1.0e-7f, 1.0f - R));
+            gin[k] = gk[k] * build;
             energy += gl[k] * gl[k];
         }
         partials = (i + 1) * 2;
@@ -171,8 +211,8 @@ void ModelVoice::design (const Settings& s, double hz) noexcept
     }
     const float norm = 1.0f / std::sqrt (juce::jmax (0.2f, energy * 0.5f));
     for (int k = 0; k < partials; ++k) { gl[(size_t) k] *= norm; gr[(size_t) k] *= norm; }
-    // silence what fell off the end
-    for (int k = partials; k < P; ++k) { re[(size_t) k] = im[(size_t) k] = 0.0f; }
+    // silence what fell off the end (and fill up the last four)
+    for (int k = partials; k < P; ++k) { re[(size_t) k] = im[(size_t) k] = cc[(size_t) k] = ss[(size_t) k] = gin[(size_t) k] = gk[(size_t) k] = gl[(size_t) k] = gr[(size_t) k] = 0.0f; }
     designed = true;
 }
 
@@ -273,6 +313,21 @@ void ModelVoice::render (const Settings& s, double hz, const float* drive, float
                 if (over > 0.0f) x += juce::jmin (0.5f, over) * (0.6f + 1.2f * s.rough) * rnd() * knock;
             }
             float a = 0.0f, b = 0.0f, low = 0.0f;
+           #if JUCE_INTEL
+            // four at a time (compilers won't split a sum by themselves)
+            {
+                const __m128 vx = _mm_set1_ps (x), vh = _mm_set1_ps (hit); __m128 sa = _mm_setzero_ps(), sb = sa;
+                for (int k = 0; k < N; k += 4)
+                {
+                    const __m128 R0 = _mm_load_ps (rp + k), I0 = _mm_load_ps (ip + k), C = _mm_load_ps (c + k), S = _mm_load_ps (si + k);
+                    const __m128 q = _mm_add_ps (_mm_sub_ps (_mm_mul_ps (R0, C), _mm_mul_ps (I0, S)), _mm_add_ps (_mm_mul_ps (vx, _mm_load_ps (g + k)), _mm_mul_ps (vh, _mm_load_ps (gs + k))));
+                    const __m128 w = _mm_add_ps (_mm_mul_ps (R0, S), _mm_mul_ps (I0, C));
+                    _mm_store_ps (rp + k, q); _mm_store_ps (ip + k, w);
+                    sa = _mm_add_ps (sa, _mm_mul_ps (w, _mm_load_ps (wl + k))); sb = _mm_add_ps (sb, _mm_mul_ps (w, _mm_load_ps (wr + k)));
+                }
+                alignas (16) float A[4], B[4]; _mm_store_ps (A, sa); _mm_store_ps (B, sb); a = A[0] + A[1] + A[2] + A[3]; b = B[0] + B[1] + B[2] + B[3];
+            }
+           #else
             for (int k = 0; k < N; ++k)
             {
                 const float q = rp[k] * c[k] - ip[k] * si[k] + x * g[k] + hit * gs[k];
@@ -280,6 +335,7 @@ void ModelVoice::render (const Settings& s, double hz, const float* drive, float
                 rp[k] = q; ip[k] = w;
                 a += w * wl[k]; b += w * wr[k];
             }
+           #endif
             if (gong > 0.02f)
             {
                 // the crash: loud low modes push energy up into the high ones, a moment later
