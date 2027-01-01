@@ -125,7 +125,7 @@ void FxDisplay::timerCallback()
         std::move (centsHistory.begin() + 1, centsHistory.end(), centsHistory.begin());
         centsHistory.back() = tunerReading.valid ? target : -1000.0f;
     }
-    if (visual == Visual::Spectrum || visual == Visual::Response || visual == Visual::Cab)
+    if (visual == Visual::Spectrum || visual == Visual::Response || visual == Visual::Cab || wanted)
         pullSpectrum();
     if (visual == Visual::Gate)
         if (auto* gb = dynamic_cast<GateBlock*> (&block))

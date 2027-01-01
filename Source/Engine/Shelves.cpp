@@ -51,6 +51,7 @@ static const char* const objectKnobs[] { "kind", "morph", "size", "material", "s
 
 bool applyObject (LayerBlock& b, const juce::String& name, juce::StringArray* problems)
 {
+    b.loadOwn ({});
     for (auto& o : objects())
         if (name.equalsIgnoreCase (o.name))
         {
@@ -59,12 +60,15 @@ bool applyObject (LayerBlock& b, const juce::String& name, juce::StringArray* pr
             for (auto& [id, v] : kit::list (o.settings, ";")) kit::set (b, id, v, problems, o.name);
             return true;
         }
+    // or one of your own
+    for (auto& n : OwnObject::kept()) if (n.equalsIgnoreCase (name)) return b.useOwn (OwnObject::ofKept (n));
     if (problems != nullptr) problems->add ("no object called '" + name + "'");
     return false;
 }
 
 juce::String objectName (const LayerBlock& b)
 {
+    if (b.own() != nullptr) return b.own()->name;
     using L = LayerBlock;
     struct Mark { int param; float value, weight; bool choice; };
     // read once: the strip asks this for every layer it draws
@@ -208,6 +212,7 @@ bool read (LayerBlock& b, const juce::String& text, juce::StringArray* problems)
         juce::String err;
         if (id == "wave") { if (! b.loadWave (v, err)) { ok = false; if (problems != nullptr) problems->add (err); } }
         else if (id == "sample") { if (b.loadSample (v, err)) b.set (LayerBlock::pSource, 2.0f); else { ok = false; if (problems != nullptr) problems->add (err); } }
+        else if (id == "own") { if (! b.useOwn (v)) { ok = false; if (problems != nullptr) problems->add ("that object of yours doesn't read"); } }
         else if (id == "object") ok = applyObject (b, v, problems) && ok;
         else if (id == "env" || id == "fenvelope")
         {
@@ -216,7 +221,7 @@ bool read (LayerBlock& b, const juce::String& text, juce::StringArray* problems)
             if (! found) { ok = false; if (problems != nullptr) problems->add ("no envelope '" + v + "'"); }
         }
     }
-    for (auto& [id, v] : kv) if (id != "wave" && id != "object" && id != "sample" && id != "env" && id != "fenvelope") kit::set (b, id, v, problems, "layer");
+    for (auto& [id, v] : kv) if (id != "wave" && id != "own" && id != "object" && id != "sample" && id != "env" && id != "fenvelope") kit::set (b, id, v, problems, "layer");
     return ok;
 }
 
@@ -224,11 +229,12 @@ juce::String write (const LayerBlock& b)
 {
     juce::StringArray s;
     if (b.isSample()) s.add ("sample=" + b.samplePath());
+    else if (b.isModel() && b.ownRef().isNotEmpty()) s.add ("own=" + b.ownRef());
     else if (! b.isModel() && b.waveRef().isNotEmpty()) s.add ("wave=" + b.waveRef());
     for (int i = 0; i < b.numParams(); ++i)
     {
         const auto& p = b.getSpecs()[(size_t) i]; const float v = b.getBase (i);
-        if (std::abs (p.toProportion (v) - p.toProportion (p.def)) < 1.0e-4f) continue;
+        if (std::abs (p.toProportion (v) - p.toProportion (p.def)) < 1.0e-4f && ! (b.isModel() && b.own() != nullptr && i >= LayerBlock::pKind && i <= LayerBlock::pEarR)) continue;   // (your own object sets these)
         s.add (p.id + "=" + (p.isChoice() ? p.choices[juce::roundToInt (v)] : juce::String (v, 4)));
     }
     return s.joinIntoString (";");

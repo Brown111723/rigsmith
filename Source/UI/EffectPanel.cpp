@@ -1,4 +1,8 @@
 #include "EffectPanel.h"
+#include "RangeStrip.h"
+#include "Engine/Hold.h"
+#include "Engine/Ghost.h"
+#include "Engine/Kin.h"
 #include "GraphView.h"   // cardKnobs: the pedal's own knobs
 #include "Inspector.h"
 #include "../Engine/Engine.h"
@@ -325,6 +329,45 @@ public:
     void mouseUp (const juce::MouseEvent&) override { if (end) end(); repaint(); }
 };
 
+/** Hold's switch: big enough to hit, lit while the chord goes on, and what else presses it. */
+class HoldSwitch : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    HoldSwitch (HoldBlock& b, juce::Colour c) : block (b), colour (c) { setMouseCursor (juce::MouseCursor::PointingHandCursor); setTooltip ("Press it while a chord rings and the chord goes on for ever. Press again to let it go.\nAlso: the H key, a foot pedal (choose which below), or automation"); startTimerHz (20); }
+    std::function<void()> changed;
+    void paint (juce::Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (0.5f); const bool on = block.isHolding(), over = isMouseOver(); const float env = (float) block.livePhase.load();
+        g.setColour (on ? colour.withAlpha (0.13f) : juce::Colour (over ? 0xff1a1d22 : 0xff121419)); g.fillRoundedRectangle (r, 8); g.setColour (on ? colour.withAlpha (0.8f) : juce::Colour (0xff242730)); g.drawRoundedRectangle (r, 8, 1);
+        const int kept = block.remembered(); const float under = kept > 0 ? 48.0f : 32.0f, d = juce::jmin (84.0f, r.getHeight() - under - 18.0f, r.getWidth() - 24.0f), top = r.getY() + juce::jmax (8.0f, (r.getHeight() - d - 10 - under) * 0.5f); auto text = r.withTop (top + d + 10); const auto c = juce::Rectangle<float> (d, d).withCentre ({ r.getCentreX(), top + d * 0.5f });
+        if (on) { g.setColour (colour.withAlpha (0.12f + 0.25f * env)); g.fillEllipse (c.expanded (5)); }
+        drawFootswitch (g, c, colour, on);
+        g.setColour (on ? lit (colour) : theme::text); g.setFont (font (12.5f, true)); g.drawText (on ? "Holding" : "Hold", text.removeFromTop (17), juce::Justification::centred, false); g.setColour (muted); g.setFont (font (10.0f)); g.drawFittedText ("Click, H key or pedal", text.removeFromTop (14).toNearestInt(), juce::Justification::centred, 1, 0.7f);
+        if (kept > 0) { g.setColour (colour); g.drawFittedText ("Remembers " + juce::String ((kept + 1) / 2) + (kept > 2 ? " presses" : " press"), text.removeFromTop (14).toNearestInt(), juce::Justification::centred, 1, 0.7f); }
+    }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (! e.mods.isPopupMenu()) { block.press(); repaint(); return; }
+        juce::PopupMenu m; juce::Component::SafePointer<HoldSwitch> s (this); m.addItem ("Forget the presses it remembers from recording", block.remembered() > 0, false, [s] { if (s == nullptr) return; s->block.forgetMoves(); if (s->changed) s->changed(); s->repaint(); }); m.showMenuAsync (juce::PopupMenu::Options().withMousePosition());
+    }
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); } void mouseExit (const juce::MouseEvent&) override { repaint(); }
+private:
+    void timerCallback() override { if (isShowing()) repaint(); }
+    HoldBlock& block; juce::Colour colour;
+};
+
+/** The tracks there are to be haunted by. */
+void EffectPanel::fillTracks()
+{
+    auto* ear = block.hears(); if (ear == nullptr || tracks == nullptr) return;
+    const auto all = kin::audible (host.notThis != nullptr ? host.notThis : host.engine != nullptr ? host.engine->kinMe : nullptr); const auto now = ear->hears(); juce::String s = now + "|"; for (auto& h : all) s << h.ref << h.name << "|"; if (s == tracksFor) return; tracksFor = s;
+    const juce::ScopedValueSetter<bool> sv (syncing, true); tracks->clear (juce::dontSendNotification); trackRefs.clear(); tracks->addItem ("Nobody", 1); int part = 0; auto* who = kin::heardAs (now, nullptr, part), * owner = who; int sel = now.isEmpty() ? 1 : 0;
+    for (auto& h : all) { trackRefs.push_back (h.ref); tracks->addItem (h.name, (int) trackRefs.size() + 1); if (h.ref == now || (owner != nullptr && h.id == owner->kinId && h.part == part)) sel = (int) trackRefs.size() + 1; }
+    if (sel > 0) tracks->setSelectedId (sel, juce::dontSendNotification); else tracks->setText (kin::earName (now) + " (not here)", juce::dontSendNotification);
+}
+
+bool EffectPanel::hasRange() const { const auto t = block.getType(); return t != NodeType::Analyzer && t != NodeType::Tuner && t != NodeType::Send && t != NodeType::Return && block.getCategory() != Category::Source && ! compact; }
+
 //==============================================================================
 EffectPanel::EffectPanel (Block& b, Host h, std::unique_ptr<FxDisplay> d)
     : block (b), host (std::move (h)), colour (categoryColour (b.getCategory())), display (std::move (d))
@@ -342,6 +385,10 @@ EffectPanel::EffectPanel (Block& b, Host h, std::unique_ptr<FxDisplay> d)
     outMeter->setTrim = [this] (float db) { block.outTrimDb = db; done(); };
     inMeter->setTooltip ("Level in: drag the handle to trim it (double-click: 0 dB)");
     outMeter->setTooltip ("Level out: drag the handle to trim it (double-click: 0 dB)");
+    range = std::make_unique<RangeStrip> (RangeStrip::Of { b.rangeOn, b.rangeLo, b.rangeHi, b.rangePart, b.rangeOnly }, colour); range->begin = [this] { begin(); }; range->edited = [this] { done(); };
+    if (display != nullptr) { display->wantSpectrum (true); range->level = [this] (float p) { return display->inputDb (p); }; }
+    addAndMakeVisible (*range);
+    if (auto* h2 = dynamic_cast<HoldBlock*> (&b)) { holdSwitch = std::make_unique<HoldSwitch> (*h2, colour); holdSwitch->changed = [this] { done(); }; addAndMakeVisible (*holdSwitch); }
     addAndMakeVisible (*inMeter);
     addAndMakeVisible (*outMeter);
 
@@ -463,7 +510,7 @@ int EffectPanel::heightFor (int width) const
         // a narrow panel with many controls wraps them onto more lines: tall enough for its deck at this width
         // and a display above it (the deck sits beside the 86-wide meters, inside an 18 / 14 margin)
         // (steps are drawn on, so they get more room)
-        const int need = 1 + 44 + 14 + (block.getVisual() == Visual::Steps ? 200 : 120) + 10 + deckHeightFor (width - 2 - 86 - 36) + 14 + 1;
+        const int need = 1 + 44 + 14 + (block.getVisual() == Visual::Steps ? 200 : 120) + 10 + (hasRange() ? 44 : 0) + deckHeightFor (width - 2 - 86 - 36) + 14 + 1;
         return juce::jmax (preferredHeight(), need);
     }
     // the header, the meters' strip, then the deck's rows (as many as its controls need at this width)
@@ -620,7 +667,7 @@ void EffectPanel::build()
     {
         if (i == modelParam || ! juce::isPositiveAndBelow (i, block.numParams())) continue;
         const auto& s = block.getSpecs()[(size_t) i];
-        if (s.id == "capture") continue;
+        if (s.id == "capture" || (holdSwitch != nullptr && i == HoldBlock::pOn)) continue;
         if (s.id == "page" && s.isChoice())
         {
             // pages (an amp's Basic / Preamp / Power...): a row of tabs over the deck
@@ -675,7 +722,7 @@ void EffectPanel::build()
     const int pageParam = block.indexOf ("page");
     const bool meterOnly = block.getType() == NodeType::Analyzer || block.getType() == NodeType::Tuner
                         || (pageTabs != nullptr && pageParam >= 0 && block.getChoice (pageParam) != 0);
-    if (mixParam >= 0) { auto* f = paramFader (mixParam); f->name = "Mix"; f->big = true; f->getProperties().set ("role", "mix"); }
+    if (mixParam >= 0) { auto* f = paramFader (mixParam); f->name = block.getSpecs()[(size_t) mixParam].name; f->big = true; f->getProperties().set ("role", "mix"); }
     else if (! meterOnly)
     {
         auto* f = faders.add (new Fader());
@@ -731,6 +778,16 @@ void EffectPanel::build()
         pad->begin = [this] { begin(); };
         pad->setTooltip ("Drag: " + pad->xName + " left / right, " + pad->yName + " down / up");
         addAndMakeVisible (*pad);
+    }
+
+    // who it hears
+    tracks = nullptr; tracksFor = {};
+    if (block.hears() != nullptr)
+    {
+        auto* l = switchLabels.add (new juce::Label ({}, "HAUNTED BY")); l->setFont (font (9.5f, true)); l->setColour (juce::Label::textColourId, muted); addAndMakeVisible (l);
+        tracks = new juce::ComboBox(); switches.add (tracks); tracks->getProperties().set ("param", -1); tracks->getProperties().set ("label", switchLabels.size() - 1); tracks->getProperties().set ("prefW", 170); tracks->setSize (170, 24); tracks->setTooltip ("The track that speaks through this one: a voice, a kit, another guitar"); tracks->setTextWhenNothingSelected ("Choose a track");
+        tracks->onChange = [this] { if (syncing || block.hears() == nullptr) return; const int i = tracks->getSelectedId() - 2; begin(); block.hears()->listenTo (i >= 0 && i < (int) trackRefs.size() ? trackRefs[(size_t) i] : juce::String()); if (auto* g = dynamic_cast<GhostBlock*> (&block)) g->look(); done(); };
+        addAndMakeVisible (tracks); fillTracks();
     }
 
     // switches: a few options as buttons, many as a drop-down, on / off as a lit button
@@ -817,7 +874,7 @@ void EffectPanel::timerCallback()
     for (auto* f : faders) f->repaint();
     if (pad != nullptr) pad->repaint();
     static int tick = 0;
-    if (++tick % 10 == 0) refresh();
+    if (++tick % 10 == 0) { refresh(); fillTracks(); }
     repaint (titleBar.withWidth (40));
     repaint (autoR.expanded (2));
 }
@@ -934,6 +991,8 @@ void EffectPanel::layoutBody (juce::Rectangle<int> r)
         if (lines.empty() || widthOf (lines.back()) + gap + it.w > r.getWidth() - 2 * gap) lines.emplace_back();
         lines.back().push_back (it);
     }
+    // the range, along the bottom of the display
+    const bool ranged = hasRange(); range->setVisible (ranged); const int rangeH = ranged ? 44 : 0;
     const int rows = 1 + (int) lines.size();
     const int tgH = (int) tg.size() * 24 + 14;
     const int tabsH = pageTabs != nullptr ? 34 : 0;
@@ -943,7 +1002,7 @@ void EffectPanel::layoutBody (juce::Rectangle<int> r)
     // the controls go into a column beside it instead, and the display keeps the full height
     {
         const bool meter = block.getType() == NodeType::Analyzer || block.getType() == NodeType::Tuner;
-        const int displayH = r.getHeight() - deckH - 10;
+        const int displayH = r.getHeight() - deckH - 10 - rangeH;
         if (display != nullptr && ! compact && r.getWidth() >= 520 && (meter || displayH < r.getHeight() * 55 / 100))
         {
             std::vector<Fader*> knobs;
@@ -961,6 +1020,8 @@ void EffectPanel::layoutBody (juce::Rectangle<int> r)
                 if (need > r.getHeight() + 20) break;   // it doesn't fit even wide: the deck below, as usual
                 auto col = r.removeFromRight (colW);
                 r.removeFromRight (14);
+                if (ranged) { range->setBounds (r.removeFromBottom (34)); r.removeFromBottom (10); }
+                if (holdSwitch != nullptr) { holdSwitch->setVisible (true); holdSwitch->setBounds (r.removeFromRight (136)); r.removeFromRight (12); }
                 display->setBounds (r);
                 deckR = col;
                 mixZone = {};
@@ -1006,6 +1067,12 @@ void EffectPanel::layoutBody (juce::Rectangle<int> r)
         }
     }
     deckR = r.removeFromBottom (juce::jmin (r.getHeight(), deckH));
+    if (ranged) { r.removeFromBottom (10); range->setBounds (r.removeFromBottom (34)); }
+    if (holdSwitch != nullptr)
+    {
+        // beside the display; folded away with it, the pedal and the key still press it
+        holdSwitch->setVisible (! compact); auto d = r.withTrimmedBottom (10); if (! compact) { holdSwitch->setBounds (d.removeFromRight (136)); r.removeFromRight (148); }
+    }
     if (display != nullptr) display->setBounds (compact ? juce::Rectangle<int>() : r.withTrimmedBottom (10));
     if (display == nullptr || compact) deckR = deckR.withY (rightArea.getY()).withHeight (deckR.getHeight());
     if (pageTabs != nullptr) pageTabs->setBounds (deckR.removeFromTop (tabsH).withTrimmedBottom (8).reduced (4, 0));

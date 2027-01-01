@@ -221,6 +221,10 @@ Each amp shows only its own knobs, with its own names (Pre-amp, Lead Drive, Reso
 - Time: delay (digital / tape / ping-pong / dual, with ducking), reverb (room / hall / plate / spring / shimmer)
 - Pitch: octave down / up, pitch shift, doubler
 - Utility: tuner, volume / pan
+- **Hold**: press it and the chord that is ringing goes on for ever while you play over it, as an endless string, a dark choir, a slow machine or frozen air. By its switch, the H key, a sustain pedal or any foot switch
+- **Ghost**: another track speaks through this one, band by band: a voice in a guitar, a kit's rhythm in a pad
+- **A range on every effect**: two handles over the live sound say which part of it goes in, low to high; the rest goes past untouched. And **Hits** or **Sustain**: only the attack of each note, or only what rings after it. The headphones play the range by itself
+- **They sleep**: an effect with nothing coming in and nothing left ringing costs almost nothing until you play
 - Displays: filter curves over a live pre/post spectrum, compressor transfer curves with the signal riding on them, waveshaper curves, LFO shapes, echo taps, reverb decay
 
 **Starting points** (top of the preset menu, and first in Page Up / Down)

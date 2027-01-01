@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+#include "Own.h"
 #include <array>
 #include <vector>
 
@@ -30,6 +31,7 @@ public:
         int kind = Bar, exciter = Hammer;
         float morph = 0, size = 0.5f, material = 0.75f, stiff = 0.5f, ring = 6.0f, body = 0.2f,
               force = 0.6f, rough = 0.3f, chaos = 0.1f, place = 0.18f, earL = 0.3f, earR = 0.75f;
+        const OwnObject* own = nullptr;      // a thing of your own instead of the kind (then morph pulls its tones into tune)
     };
 
     void prepare (double sampleRate);

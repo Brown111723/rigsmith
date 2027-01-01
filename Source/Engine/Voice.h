@@ -14,6 +14,9 @@ public:
     bool push (float x) noexcept;
     float hz = 0.0f;           // last estimate (0 = no pitch)
     float confidence = 0.0f;   // 0..1
+    /** The pitch of only the newest part (seconds), for a note that has just begun: sooner than the estimate, and a little rougher.
+        0 if it can't tell yet. */
+    float quick (float seconds, float& sure) noexcept;
 private:
     static constexpr int W = 512, maxTau = 200, hop = 96;
     std::vector<float> ring, frame, diff;

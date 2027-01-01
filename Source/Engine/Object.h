@@ -20,6 +20,7 @@ public:
     float responseDb (double hz) const override;
     /** "Steel sheet", "A gong". */
     juce::String objectName() const;
+    float restsAfter() const noexcept override { return getChoice (pBy) > 0 ? -1.0f : 2.0f; }
 
 protected:
     void prepareImpl (double, int) override;

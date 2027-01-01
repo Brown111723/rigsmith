@@ -2,6 +2,8 @@
 #include "Backstage.h"
 #include "Engines.h"
 #include "Layer.h"
+#include "Hold.h"
+#include "Ghost.h"
 #include "Master.h"
 #include "PluginScanner.h"
 #include "FactoryPresets.h"
@@ -830,7 +832,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, 
             RigIo::offset = off;
             RigIo::bpm = mods.hostBpm.load() > 0.0 ? mods.hostBpm.load() : (double) mods.bpm.load();   // no host: our own tempo
             RigIo::ppq = hostPpq >= 0.0 ? hostPpq : -1.0;
-            ++buses.cycle;
+            ++buses.cycle; buses.hand = handBend.load (std::memory_order_relaxed);
             RigBuses::current = &buses;
             root->process (view, len);
             RigBuses::current = nullptr;
@@ -1295,6 +1297,8 @@ std::unique_ptr<Node> Engine::createNode (NodeType type) const
         case NodeType::Wah:       return std::make_unique<WahBlock>();
         case NodeType::Chorus:    return std::make_unique<ChorusBlock>();
         case NodeType::Dimension: return std::make_unique<DimensionBlock>();
+        case NodeType::Hold:      return std::make_unique<HoldBlock>();
+        case NodeType::Ghost:     return std::make_unique<GhostBlock>();
         case NodeType::Flanger:   return std::make_unique<FlangerBlock>();
         case NodeType::Phaser:    return std::make_unique<PhaserBlock>();
         case NodeType::Tremolo:   return std::make_unique<TremoloBlock>();
@@ -1370,6 +1374,8 @@ std::unique_ptr<Node> Engine::makeNode (NodeType type)
         case NodeType::Wah:       return std::make_unique<WahBlock>();
         case NodeType::Chorus:    return std::make_unique<ChorusBlock>();
         case NodeType::Dimension: return std::make_unique<DimensionBlock>();
+        case NodeType::Hold:      return std::make_unique<HoldBlock>();
+        case NodeType::Ghost:     return std::make_unique<GhostBlock>();
         case NodeType::Flanger:   return std::make_unique<FlangerBlock>();
         case NodeType::Phaser:    return std::make_unique<PhaserBlock>();
         case NodeType::Tremolo:   return std::make_unique<TremoloBlock>();

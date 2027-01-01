@@ -23,7 +23,8 @@ juce::AudioProcessor::BusesProperties RigsmithProcessor::makeBuses (bool keysmit
 }
 
 RigsmithProcessor::RigsmithProcessor (bool keysmith)
-    : AudioProcessor (makeBuses (keysmith))
+    : AudioProcessor (makeBuses (keysmith)),
+      rig::kin::Member (keysmith ? juce::StringArray { "Everything" } : juce::StringArray { "Everything", "Before the amp" })   // (what follows a player's hands wants them clean)
 {
     engine.kinMe = static_cast<rig::kin::Member*> (this);
     if (keysmith)
@@ -188,6 +189,7 @@ void RigsmithProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             latelyAt.store ((at + n) & (latelySize - 1)); latelyLen.store (juce::jmin (latelySize, latelyLen.load() + n));
         }
     }
+    if (kinParts().size() > 1 && numIns > 0) { const float* x = inPtrs[(size_t) (engine.inputMode.load() == rig::Engine::Input2 && numIns > 1 ? 1 : 0)]; publish (1, x, x, n); }
     rig::Engine::IoChannels io { inPtrs.data(), numIns, outPtrs.data(), numOuts };
 
     if (mainOuts >= 2 && buffer.getNumChannels() >= 2)
@@ -237,7 +239,7 @@ juce::AudioProcessorEditor* RigsmithProcessor::createEditor()
 
 void RigsmithProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
-    auto state = engine.getState (true); state.setProperty ("kin", uid(), nullptr);
+    auto state = engine.getState (true); state.setProperty ("kin", uid(), nullptr); if (family() != "|0") state.setProperty ("family", family(), nullptr); saveMore (state);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, dest);
 }
@@ -257,7 +259,7 @@ void RigsmithProcessor::setStateInformation (const void* data, int size)
         rig::trace ("skipped restoring the last session (saved as " + keep.getFileName() + ")");
         return;
     }
-    setUid (tree["kin"].toString());
+    setUid (tree["kin"].toString()); setFamily (tree["family"].toString()); loadMore (tree);
     rig::trace ("restoring session");
     if (juce::MessageManager::getInstance()->isThisTheMessageThread())
     {

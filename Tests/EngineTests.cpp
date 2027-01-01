@@ -326,10 +326,12 @@ static void checkRhythm()
 
 int kinTests();
 void recordingTests (std::function<void (bool, const juce::String&)> check);
+void rangeTests (std::function<void (bool, const juce::String&)> check);
+static int runRangeTests() { int bad = 0; rangeTests ([&bad] (bool ok, const juce::String& what) { std::cout << (ok ? "ok:   " : "FAIL: ") << what << std::endl; bad += ! ok; }); return bad; }
 static int runRecordingTests() { int bad = 0; recordingTests ([&bad] (bool ok, const juce::String& what) { std::cout << (ok ? "ok:   " : "FAIL: ") << what << std::endl; bad += ! ok; }); return bad; }
 int main (int argc, char** argv)
 {
-    juce::ScopedJuceInitialiser_GUI init;
+    juce::ScopedJuceInitialiser_GUI init; std::setvbuf (stdout, nullptr, _IOLBF, 4096);
     if (argc > 1 && juce::String (argv[1]) == "--kin") return kinTests();
     if (argc > 2 && juce::String (argv[1]) == "--listen")
     {
@@ -345,7 +347,8 @@ int main (int argc, char** argv)
         return 0;
     }
     if (argc > 1 && juce::String (argv[1]) == "--recordings") return runRecordingTests();
-    failures += kinTests(); failures += runRecordingTests();
+    if (argc > 1 && juce::String (argv[1]) == "--range") return runRangeTests();
+    failures += runRangeTests(); failures += kinTests(); failures += runRecordingTests();
     checkRhythm();
     if (argc > 1 && juce::String (argv[1]) == "--rhythm") return failures == 0 ? 0 : 1;
     // keep the tests' settings away from the real Rigsmith.ini
@@ -502,7 +505,7 @@ int main (int argc, char** argv)
         std::printf ("--- built-in effects\n");
         const NodeType all[] = { NodeType::Gate, NodeType::Comp, NodeType::Limiter, NodeType::Expander, NodeType::Transient,
                                  NodeType::Swell, NodeType::Overdrive, NodeType::Fuzz, NodeType::Boost, NodeType::Crusher,
-                                 NodeType::Eq, NodeType::Wah, NodeType::Dimension, NodeType::Chorus, NodeType::Flanger, NodeType::Phaser,
+                                 NodeType::Eq, NodeType::Wah, NodeType::Dimension, NodeType::Hold, NodeType::Ghost, NodeType::Chorus, NodeType::Flanger, NodeType::Phaser,
                                  NodeType::Tremolo, NodeType::Vibe, NodeType::Rotary, NodeType::Delay, NodeType::Reverb,
                                  NodeType::Pitch, NodeType::Gain, NodeType::Ir };
         for (auto t : all)
@@ -2112,8 +2115,9 @@ int main (int argc, char** argv)
             e.removeModRoute (0);
             CHECK (e.mods.routes.empty() && eq->get (mid) == eq->getBase (mid), "removing a route returns the knob to normal");
             lfo.set (LfoMod::pRate, 1.0f);
+            const auto eqId = eq->id;   // (the block itself goes)
             e.setState (state, false);
-            auto* eq2 = dynamic_cast<Block*> (e.findNode (eq->id));
+            auto* eq2 = dynamic_cast<Block*> (e.findNode (eqId));
             CHECK (eq2 != nullptr && e.mods.routes.size() == 1 && e.mods.routes[0].target == eq2->id
                    && std::abs (e.mods.source (0).getBase (LfoMod::pRate) - 5.0f) < 1e-4f, "routes and source settings are saved with the preset");
             eq = eq2;

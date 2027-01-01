@@ -1,9 +1,11 @@
 #pragma once
 
+#include "Portion.h"
 #include "Common.h"
 
 namespace rig
 {
+namespace kin { class Ear; }
 enum class NodeType
 {
     Chain, Split, Nam, Ir, Gate, Eq, Gain, Comp, Plugin,
@@ -40,6 +42,8 @@ enum class NodeType
     Master, Cloud,
     // v0.43: wide and thick without a reverb
     Dimension,
+    // v0.44: a chord held for ever, and one sound shaped by another
+    Hold, Ghost,
     // v0.30: Synsmith's synthesis engines (FM, additive, physical models...) in one block
     Engine
 };
@@ -106,6 +110,7 @@ struct RigBuses
     struct Pattern { bool set = false, fromKey = false; int rate = 8, steps = 16; float swing = 0, chance = 1; float level[16] {}, pitch[16] {}; };
     std::array<Pattern, 5> patterns {};
     struct Playing { int mode = -1; float glide = 0, analog = 0, tune = 0; int unison = 1; float detune = 0, down = 0, up = 0; } playing;     // (what the master adds to every layer)
+    float hand = 0;                             // a bend from somebody's hands (semitones): every layer follows it
     juce::uint64 cycle = 1;
     void prepare (int maxBlock) { for (auto& b : bus) { b.audio.setSize (2, maxBlock, false, true, false); b.audio.clear(); b.len = 0; b.cycle = 0; } for (auto& l : layers) l.assign ((size_t) maxBlock, 0.0f); for (auto& h : heard) h.assign ((size_t) maxBlock, 0.0f); }
     static inline thread_local RigBuses* current = nullptr;
@@ -124,6 +129,17 @@ struct RigIo
     static inline thread_local int offset = 0;                         // where the current chunk starts
     static inline thread_local double bpm = 0.0;                       // the host's tempo, else the rig's own (0: unknown)
     static inline thread_local double ppq = -1.0;                      // the host's position at the chunk's start (beats; -1: stopped)
+    static inline thread_local bool recording = false;                 // what plays here is being recorded (a Hold writes down its presses)
+};
+
+/** Foot pedals and switches, as controller values, for effects with something to press. An instrument's own MIDI is heard
+    anyway (RigMidi); a host that knows better (Tracksmith: a pedal is for the guitar's track too) leaves them here. */
+struct RigFeet
+{
+    static inline std::array<std::atomic<int>, 128> value {};
+    static void moved (int cc, int v) noexcept { if (cc >= 0 && cc < 128) value[(size_t) cc].store (v, std::memory_order_relaxed); }
+    /** A switch rather than a wheel, a volume or a sweep. */
+    static bool isSwitch (int cc) noexcept { return (cc >= 64 && cc <= 69) || (cc >= 80 && cc <= 95) || (cc >= 102 && cc <= 119); }
 };
 
 /** A split path's input: 0 the signal arriving at the split; 1..8 one input channel (mono);
@@ -183,6 +199,19 @@ public:
     /** Dry / wet for any block, 0..100 % (the panel's Mix where the block has no mix of its own). */
     std::atomic<float> mixPct { 100.0f };
 
+    /** The part of the sound it works on (Portion.h); the rest goes past it untouched. rangePart: 0 all, 1 the hits, 2 what rings. */
+    std::atomic<bool> rangeOn { false };
+    std::atomic<float> rangeLo { 200.0f }, rangeHi { 6000.0f };
+    std::atomic<int> rangePart { 0 };
+    std::atomic<bool> rangeOnly { false };      // only its part is heard, while the panel asks (never saved)
+    /** "320 Hz - 6.5 kHz, hits"; empty when it works on everything. */
+    juce::String rangeText() const;
+
+    /** How long it can go on by itself after the last sound went in (seconds): silent that long, in and out, it rests, and costs
+        next to nothing until something comes. Negative: it never rests. */
+    virtual float restsAfter() const noexcept { return -1.0f; }
+    bool isResting() const noexcept { return resting.load (std::memory_order_relaxed); }
+
     /** The preset last applied to it (factory or yours), shown on its panel; empty: edited / none. */
     juce::String presetName;
     bool panelFolded = false;   // its effect panel is folded (the UI remembers it while the rig lives)
@@ -211,6 +240,7 @@ protected:
 private:
     const NodeType type;
     juce::AudioBuffer<float> dry;
+    Portion portion; int silentFor = 0; std::atomic<bool> resting { false };
     juce::SmoothedValue<float> wetGain, compGain, inTrim, outTrim, mixGain;
     std::atomic<juce::uint32> learnedEdit { 0 };
     double accIn = 0, accOut = 0;
@@ -406,6 +436,9 @@ public:
 
     juce::ValueTree toState() const override;
     void fromState (const juce::ValueTree&) override;
+    float restsAfter() const noexcept override;
+    /** What it listens to, for an effect that hears another track (Ghost): the panel has a menu for it. */
+    virtual kin::Ear* hears() noexcept { return nullptr; }
 
     /** amount 1 = a fresh musical setting, small amounts = a subtle mutation of the current one. */
     virtual void randomise (juce::Random&, float amount);

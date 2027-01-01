@@ -85,6 +85,7 @@ int ModelVoice::modeRatios (const Settings& s, float* out, int n) noexcept
 {
     const auto& T = tables();
     n = juce::jmin (n, maxModes);
+    if (s.own != nullptr) { n = juce::jmin (n, s.own->count); const float b = std::exp2 ((s.stiff - 0.5f) * 1.1f); for (int i = 0; i < n; ++i) out[i] = std::exp (mix (s.own->logRatio[(size_t) i], s.own->tuned[(size_t) i], clip01 (s.morph)) * b); return n; }
     const float bend = std::exp2 ((s.stiff - 0.5f) * 1.1f);
     for (int i = 0; i < n; ++i)
         out[i] = std::pow (std::exp (mix (std::log (T.r[s.kind][0][i]), std::log (T.r[s.kind][1][i]), clip01 (s.morph))), bend);
@@ -142,12 +143,12 @@ inline void turn (float x, float& c, float& s) noexcept
 
 void ModelVoice::design (const Settings& s, double hz) noexcept
 {
-    const float sag = s.kind == Skin ? 1.0f + 0.55f * (0.35f + s.morph) * juce::jmin (1.0f, loud * 1.6f) : 1.0f;    // struck hard, a skin starts sharp
+    const float sag = s.own == nullptr && s.kind == Skin ? 1.0f + 0.55f * (0.35f + s.morph) * juce::jmin (1.0f, loud * 1.6f) : 1.0f;    // struck hard, a skin starts sharp
     auto near = [] (float a, float b) { return std::abs (a - b) < 2.0e-4f; };
-    const bool still = designed && s.kind == made.kind && near (s.morph, made.morph) && near (s.size, made.size) && near (s.stiff, made.stiff) && near (s.material, made.material)
+    const bool still = designed && s.kind == made.kind && s.own == made.own && near (s.morph, made.morph) && near (s.size, made.size) && near (s.stiff, made.stiff) && near (s.material, made.material)
                        && near (s.place, made.place) && near (s.earL, made.earL) && near (s.earR, made.earR) && near (s.chaos, made.chaos) && std::abs (s.ring - made.ring) < 0.002f * made.ring;
     const float step = tau / (float) sr;
-    if (designed && s.kind == made.kind)
+    if (designed && s.kind == made.kind && s.own == made.own)
     {
         // a moving knob is followed every other time (1.3 ms): nobody hears the difference
         const float want = (float) hz * sag * std::exp (-refLog), off = std::abs (want / madeBase - 1.0f);
@@ -170,15 +171,18 @@ void ModelVoice::design (const Settings& s, double hz) noexcept
     float deep = big * (s.kind == Bell ? 5.0f : s.kind == Coil ? 7.0f : 4.0f);
     // it settles on whole modes (in tune) and slides between them
     { const float f = std::floor (deep), x = clip01 ((deep - f - 0.25f) * 2.0f); deep = f + x * x * (3.0f - 2.0f * x); }
-    auto ratio = [&] (int i) { return mix (T.r[s.kind][0][i], T.r[s.kind][1][i], clip01 (s.morph)) * bend; };       // (all in logs)
+    const auto* own = s.own; const int all = own != nullptr ? own->count : maxModes;
+    // your own: at its own size the note is its main one; bigger, more of it lies below
+    if (own != nullptr) { const float want = juce::jlimit (0.0f, (float) (all - 1), (float) own->main + (big - 0.5f) * 8.0f), f = std::floor (want), x = clip01 ((want - f - 0.25f) * 2.0f); deep = f + x * x * (3.0f - 2.0f * x); }
+    auto ratio = [&] (int i) { if (own != nullptr) return mix (own->logRatio[(size_t) i], own->tuned[(size_t) i], clip01 (s.morph)) * bend; return mix (T.r[s.kind][0][i], T.r[s.kind][1][i], clip01 (s.morph)) * bend; };       // (all in logs)
     const int di = (int) deep;
-    refLog = mix (ratio (di), ratio (juce::jmin (di + 1, maxModes - 1)), deep - (float) di);
+    refLog = mix (ratio (di), ratio (juce::jmin (di + 1, all - 1)), deep - (float) di);
     base = madeBase = (float) hz * sag * std::exp (-refLog);
     const float nyq = (float) sr * 0.46f, baseLog = std::log (base / 220.0f);
     const float t60 = juce::jmax (0.02f, s.ring * m.ring), placeAt = pi * juce::jlimit (0.03f, 0.97f, s.place), lean1 = -0.55f + 0.46f * m.bright;
     partials = 0;
     float energy = 0.0f;
-    for (int i = 0; i < maxModes; ++i)
+    for (int i = 0; i < all; ++i)
     {
         const float rl = ratio (i), up = rl - refLog, r = std::exp (rl), f = base * r;
         const float w = (float) i + 1.5f;
@@ -186,9 +190,9 @@ void ModelVoice::design (const Settings& s, double hz) noexcept
         const float eL = std::sin (pi * w * s.earL + 0.4f), eR = std::sin (pi * w * s.earR + 0.4f);
         const float wide = juce::jmin (1.0f, f / 700.0f);      // the lows stay in the middle
         const float mid = 0.72f;
-        const float tilt = std::exp (up * (up < 0.0f ? lean1 + 0.55f : lean1));
+        const float tilt = own != nullptr ? (own->level[(size_t) i] + 0.004f) * 1.4f * std::exp (juce::jlimit (-3.0f, 3.0f, up) * 0.5f * (m.bright - 1.0f)) : std::exp (up * (up < 0.0f ? lean1 + 0.55f : lean1));
         // the highs die sooner, by material; a big thing holds its lows
-        const float ti = t60 / (1.0f + m.damp * std::exp (0.9f * (baseLog + rl))) * (1.0f + 0.7f * big * juce::jmin (1.0f, 90.0f / juce::jmax (20.0f, f)));
+        const float ti = own != nullptr ? juce::jmax (0.01f, s.ring * m.ring * own->lasts[(size_t) i] / (1.0f + juce::jmax (0.0f, m.damp - 0.24f) * std::exp (0.9f * (baseLog + rl)))) : t60 / (1.0f + m.damp * std::exp (0.9f * (baseLog + rl))) * (1.0f + 0.7f * big * juce::jmin (1.0f, 90.0f / juce::jmax (20.0f, f)));
         const float R = std::exp (-6.91f / (ti * (float) sr)), build = std::sqrt (juce::jmax (1.0e-7f, 1.0f - R));
         for (int tw = 0; tw < 2; ++tw)
         {
@@ -202,7 +206,7 @@ void ModelVoice::design (const Settings& s, double hz) noexcept
             gl[k] = tilt * mix (mid, eL * (tw == 0 ? 1.0f : 0.75f), wide) * (1.0f + lean);
             gr[k] = tilt * mix (mid, eR * (tw == 0 ? 0.75f : 1.0f), wide) * (1.0f - lean);
             // what keeps pushing at it builds up in proportion to its ring: even that out
-            gk[k] = place * 0.9f + 0.1f;
+            gk[k] = own != nullptr ? 0.55f + 0.45f * std::abs (place) : place * 0.9f + 0.1f;
             gin[k] = gk[k] * build;
             energy += gl[k] * gl[k];
         }
@@ -290,13 +294,13 @@ void ModelVoice::render (const Settings& s, double hz, const float* drive, float
 {
     n = juce::jmin (n, 32);
     float outL[32] {}, outR[32] {};
-    if (s.kind == Wire || s.kind == Pipe) renderGuide (s, hz, drive, outL, outR, n);
+    if (s.own == nullptr && (s.kind == Wire || s.kind == Pipe)) renderGuide (s, hz, drive, outL, outR, n);
     else
     {
         design (s, hz);
         const int N = partials, half = juce::jmin (N, 16);
-        const float gong = (s.kind == Bell ? s.morph : s.kind == Bar ? 0.55f * s.morph : 0.0f) * s.force;
-        const float links = s.kind == Coil ? s.morph : 0.0f;
+        const float gong = s.own != nullptr ? 0.0f : (s.kind == Bell ? s.morph : s.kind == Bar ? 0.55f * s.morph : 0.0f) * s.force;
+        const float links = s.own != nullptr ? 0.0f : s.kind == Coil ? s.morph : 0.0f;
         float* __restrict rp = re.data(); float* __restrict ip = im.data();
         const float* __restrict c = cc.data(); const float* __restrict si = ss.data();
         const float* __restrict g = gin.data(); const float* __restrict gs = gk.data(); const float* __restrict wl = gl.data(); const float* __restrict wr = gr.data();

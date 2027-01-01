@@ -7,6 +7,8 @@ namespace rig
 {
 class Engine;
 class TrimMeter;
+class RangeStrip;
+class HoldSwitch;
 
 /** One effect, laid out the same way everywhere (Rigsmith's inspector, a Tracksmith insert, Synsmith's rack),
     like a module in a pedal rack: a header (its light - click for on / off - name and kind, PRESET and MODEL,
@@ -30,6 +32,7 @@ public:
         std::function<void()> onRemove;              // shows a close button when set
         juce::String dragDescription;                // set: drag the title bar to reorder (a DragAndDropContainer above)
         std::function<void()> relayout;              // its height changed (folded / unfolded): lay the panels out again
+        const void* notThis = nullptr;               // its own instrument or track, which a Ghost is not offered (default: the engine's)
         std::function<void()> panelMenu;             // right-click the panel (outside its controls): replace, move, bypass...
     };
 
@@ -37,7 +40,7 @@ public:
     ~EffectPanel() override;
 
     Block& getBlock() noexcept { return block; }
-    static int preferredHeight() noexcept { return 340; }
+    static int preferredHeight() noexcept { return 384; }
     /** Its height now, at this width: folded, just the header, a strip of meters and the controls. */
     int heightFor (int width) const;
     /** The deck of controls' height at this width (its lines wrap as they need). */
@@ -73,6 +76,11 @@ private:
     juce::Colour colour;
     std::unique_ptr<FxDisplay> display;
     std::unique_ptr<TrimMeter> inMeter, outMeter;
+    std::unique_ptr<RangeStrip> range;         // what part of the sound it works on, under the display
+    bool hasRange() const;
+    std::unique_ptr<HoldSwitch> holdSwitch;    // Hold: the thing to press
+    juce::ComboBox* tracks = nullptr;          // Ghost: who it hears (one of the switches)
+    std::vector<juce::String> trackRefs; juce::String tracksFor; void fillTracks();
 
     juce::Rectangle<int> titleBar, toolBar, leftArea, rightArea, powerR, tagR, gripR,
                          stripR, autoR, deckR, mixZone, toggleBox, presetLabelR, modelLabelR;

@@ -35,6 +35,10 @@ public:
 
     std::function<void()> onEdited;
 
+    /** What goes in, for a strip beside it: dB at a place from 20 Hz (0) to 20 kHz (1). Kept up while wanted. */
+    void wantSpectrum (bool w) noexcept { wanted = w; }
+    float inputDb (float place) const noexcept { return preDisp.empty() || ! wanted ? -120.0f : preDisp[(size_t) juce::jlimit (0, (int) preDisp.size() - 1, (int) (place * (float) preDisp.size()))]; }
+
 private:
     std::unique_ptr<AnalyzerView> analyzer;   // the Analyzer block's 18 views
     void timerCallback() override;
@@ -69,7 +73,7 @@ private:
     void drawSample (juce::Graphics&);
     /** The speaker picture on a Cabinet's display: its square, the cone's centre and radius. */
     juce::Rectangle<float> cabArea() const;
-    bool draggingMic = false;
+    bool draggingMic = false, wanted = false;
     void moveMic (juce::Point<float>);
     float gateY (float db) const;
     bool draggingThreshold = false;

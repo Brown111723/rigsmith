@@ -1,4 +1,6 @@
 #include "GraphView.h"
+#include "RangeStrip.h"
+#include "Engine/Hold.h"
 #include "Icons.h"
 #include "../Engine/Randomiser.h"
 
@@ -324,7 +326,7 @@ juce::String BlockCard::getTooltip()
     if (hasDice() && diceArea().expanded (3.0f).contains (p))
         return "Random " + categoryName (Randomiser::categoryOf (node)).toLowerCase() + " block (Shift+R). Ctrl+Z undoes it";
     if (footswitchArea().expanded (6.0f).contains (p))
-        return "On / bypass";
+        return node.getType() == NodeType::Hold ? "Hold: press it while a chord rings (or the H key, or a foot pedal), press again to let go" : "On / bypass";
     return node.getName() + "\nClick to edit it below, drag to move it, double-click to "
          + (node.getType() == NodeType::Plugin ? juce::String ("open its window")
             : node.getType() == NodeType::Nam || node.getType() == NodeType::Ir ? juce::String ("load a file") : juce::String ("edit"))
@@ -419,6 +421,8 @@ juce::uint64 BlockCard::signature() const
     mix (node.locked.load() ? 1u : 0u);
     mix ((juce::uint64) node.getName().hashCode64());
     mix ((juce::uint64) node.getDetail().hashCode64());
+    mix ((juce::uint64) node.rangeText().hashCode64());
+    if (auto* h = dynamic_cast<const HoldBlock*> (&node)) mix (h->isHolding() ? 77u : 0u);
     mix ((juce::uint64) node.getLatency());
     mix (node.autoGain.load() ? (juce::uint64) (1000 + juce::roundToInt (node.autoGainDb.load() * 10.0f) + (node.autoGainProgress.load() < 1.0f ? 5000 : 0)) : 0u);
     // the signal line: about 1.5 dB steps
@@ -697,8 +701,10 @@ void BlockCard::paint (juce::Graphics& g)
     g.setFont (font (10.0f, node.getType() == NodeType::Tuner));
     g.drawFittedText (detail, detailArea, juce::Justification::centred, 1, 0.75f);
 
+    if (shape == Form::Pedal) drawRangeMark (g, juce::Rectangle<float> (r.getX() + 22, r.getBottom() - 14.5f, r.getWidth() - 44, 3), node.rangeOn.load(), node.rangeLo.load(), node.rangeHi.load(), node.rangePart.load(), c.withMultipliedAlpha (alpha));
+
     // footswitch (lit round its edge when the block is on)
-    drawFootswitch (g, footswitchArea(), c, live);
+    { auto* h = dynamic_cast<HoldBlock*> (&node); drawFootswitch (g, footswitchArea(), c, h != nullptr ? h->isHolding() : live); }
 
     // dice: swap for a random block of the same kind. Quiet until the mouse is near.
     if (hasDice())
@@ -776,6 +782,7 @@ void BlockCard::mouseDown (const juce::MouseEvent& e)
         // turn the knob right here on the rig, like reaching down to the pedal
         auto& b = dynamic_cast<Block&> (node);
         pressedSwitch = true;
+        if (auto* h = dynamic_cast<HoldBlock*> (&node)) { h->press(); repaint(); return; }   // (its light, top left, is its on / off)
         paramDrag = kp;
         paramStart = b.getSpecs()[(size_t) kp].toProportion (b.getBase (kp));
         host.getEngine().checkpoint();
@@ -806,6 +813,7 @@ void BlockCard::mouseDown (const juce::MouseEvent& e)
         host.randomise (node, GraphHost::RandomType);
         return;
     }
+    if (const auto r = plateArea(); node.getType() == NodeType::Hold && juce::Rectangle<float> (r.getX() + 4, r.getY() + 5, 20, 20).contains (e.position)) { pressedSwitch = true; node.bypassed = ! node.bypassed.load(); host.getEngine().storeScene(); host.getEngine().markDirty(); repaint(); return; }
     if (footswitchArea().expanded (6.0f).contains (e.position))
     {
         pressedSwitch = true;

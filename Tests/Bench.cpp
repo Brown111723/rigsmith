@@ -1,5 +1,8 @@
 // Measurements for reviewing the engine:  RigsmithTests <models> --bench   (CPU per block)
 //                                         RigsmithTests <models> --audit   (levels of every block, model and preset)
+#include "Engine/Ghost.h"
+#include "Engine/Hold.h"
+#include "Engine/Kin.h"
 #include "Engine/Engine.h"
 #include "Engine/FactoryPresets.h"
 #include <chrono>
@@ -764,10 +767,15 @@ std::vector<float> render (Engine& e, NodeType t, const std::vector<float>& valu
     out.reserve (sig.size() * 2);
     // (Track A plays it an instant late, Track B backwards, for what listens to them)
     RigBuses buses; buses.prepare (block); const bool listens = t == NodeType::Object;
+    // (a Ghost hears it too; a Hold has its pedal pressed in the middle of the strum, and let go)
+    struct Other : kin::Member { juce::String kinName() const override { return "Other"; } juce::ValueTree kinSound() override { return {}; } bool kinPlaysOnly() const override { return true; } void play (const float* x, int n2) { publish (0, x, x, n2); } };
+    std::unique_ptr<Other> other; if (auto* g = dynamic_cast<GhostBlock*> (b)) { other = std::make_unique<Other>(); g->hears()->listenTo (other->kinRef()); g->look(); }
     for (size_t off = 0; off + (size_t) block <= sig.size(); off += (size_t) block)
     {
         for (int ch = 0; ch < 2; ++ch) buf.copyFrom (ch, 0, sig.data() + off, block);
         if (listens) { for (int i = 0; i < block; ++i) { const size_t k = off + (size_t) i; buses.heard[0][(size_t) i] = k >= 700 ? sig[k - 700] : 0.0f; buses.heard[1][(size_t) i] = sig[sig.size() - 1 - k]; } RigBuses::current = &buses; }
+        if (other != nullptr) { std::vector<float> x ((size_t) block); for (int i = 0; i < block; ++i) { const size_t k = off + (size_t) i; x[(size_t) i] = sig[sig.size() - 1 - k]; } other->play (x.data(), block); }
+        if (t == NodeType::Hold) RigFeet::moved (64, (off > (size_t) (sr * 1.2) && off < (size_t) (sr * 2.4)) || (off > (size_t) (sr * 3.0) && off < (size_t) (sr * 3.05)) ? 127 : 0);
         n->process (buf, block);
         RigBuses::current = nullptr;
         for (int i = 0; i < block; ++i) { out.push_back (buf.getSample (0, i)); out.push_back (buf.getSample (1, i)); }

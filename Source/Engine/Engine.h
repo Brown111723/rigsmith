@@ -78,12 +78,14 @@ public:
     /** Another track for Track A (0) or Track B (1) to hear (kin::Heard::ref; empty: nobody). Message thread. */
     void hearTrack (int which, const juce::String& ref);
     /** Makes room for Track A: everything dips while it plays (dB; 0: off), whatever the sound is. The project's, not the preset's. */
+    std::atomic<float> handBend { 0.0f };       // semitones, for every layer (Synsmith played by a guitar)
     std::atomic<float> duckDb { 0.0f }, duckReleaseMs { 180.0f }, duckNow { 0.0f };
     /** The instrument this engine is in, so it never hears itself. */
     const void* kinMe = nullptr;
     /** Something here reacts to Track A (0) or Track B (1): a knob, the room it makes, a layer or a resonator. */
     bool trackInUse (int which) const;
-    void lookForTracks() { for (int i = 0; i < ModMatrix::numTracks; ++i) mods.track (i).ear.look (kinMe); }
+    void lookForTracks() { for (int i = 0; i < ModMatrix::numTracks; ++i) mods.track (i).ear.look (kinMe); if (onLook) onLook(); }
+    std::function<void()> onLook;      // (more ears, of whoever this engine is in)
     int addModRoute (int source, const juce::String& target, int param, float amount);
     void removeModRoute (int index);
     void removeModRoutesTo (const juce::String& target, int param);

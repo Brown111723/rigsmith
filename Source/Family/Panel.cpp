@@ -100,6 +100,13 @@ void drawObject (juce::Graphics& g, juce::Rectangle<float> r, const rig::ModelVo
     const float m = s.morph, big = 0.62f + 0.38f * s.size;
     const auto o = r.withSizeKeepingCentre (r.getWidth() * (0.7f + 0.3f * s.size), r.getHeight());
     const int ghosts = small ? 2 : 5;
+    if (s.own != nullptr)
+    {
+        // your own: the tones it rings with, low to high, as tall as they are loud, trembling
+        float ratios[M::maxModes]; const int n = M::modeRatios (s, ratios, M::maxModes); const float lo = std::log (juce::jmax (0.05f, ratios[0])) - 0.3f, hi = std::log (juce::jmax (ratios[0] * 2, ratios[juce::jmax (0, n - 1)])) + 0.3f; juce::Path base; const auto a = o.reduced (4, r.getHeight() * 0.12f);
+        for (int i = 0; i < n; ++i) { const float x = a.getX() + a.getWidth() * (std::log (ratios[i]) - lo) / (hi - lo), h = a.getHeight() * juce::jlimit (0.06f, 1.0f, std::pow (s.own->level[(size_t) i], 0.45f)) * (0.86f + 0.14f * (float) std::sin (time * (7 + i * 1.7) + i) * juce::jmin (1.0f, ringing)); g.setColour (c.withAlpha (i == s.own->main ? 1.0f : 0.35f + 0.5f * std::pow (s.own->level[(size_t) i], 0.45f))); const float w = i == s.own->main ? (small ? 2.6f : 4.0f) : (small ? 1.4f : 2.2f); g.fillRoundedRectangle (x - w * 0.5f, a.getBottom() - h, w, h, w * 0.5f); }
+        g.setColour (c.withAlpha (0.35f)); g.fillRect (a.getX(), a.getBottom(), a.getWidth(), 1.0f); return;
+    }
     if (s.kind == M::Bar)
     {
         // an I-beam that flattens into a sheet

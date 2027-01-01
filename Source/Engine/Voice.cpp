@@ -54,6 +54,18 @@ bool PitchTracker::push (float x) noexcept
     return true;
 }
 
+float PitchTracker::quick (float seconds, float& sure) noexcept
+{
+    const int n = (int) ring.size(), len = juce::jmin (W + maxTau, (int) (seconds * (float) rate)); sure = 0; if (len < 96) return 0;
+    for (int i = 0; i < len; ++i) frame[(size_t) i] = ring[(size_t) ((write - len + i + n) % n)];
+    // (how alike it is to itself, a while later; at least two turns of it have to be there)
+    const int top = juce::jmin (maxTau, (int) ((float) len / 2.1f)), from = juce::jmax (2, (int) (rate / 1100.0)); float best = 0;
+    for (int tau = from; tau <= top; ++tau) { float c = 0, e = 1.0e-9f; const int w = len - tau; for (int j = 0; j < w; ++j) { const float a = frame[(size_t) j], b = frame[(size_t) (j + tau)]; c += a * b; e += a * a + b * b; } diff[(size_t) tau] = 2.0f * c / e; }
+    bool fell = false; int at = -1; for (int tau = from; tau <= top; ++tau) { fell = fell || diff[(size_t) tau] < 0.2f; if (fell) best = juce::jmax (best, diff[(size_t) tau]); } if (best < 0.5f) return 0;
+    fell = false; for (int tau = from; tau < top && at < 0; ++tau) { fell = fell || diff[(size_t) tau] < 0.2f; if (fell && diff[(size_t) tau] > 0.93f * best && diff[(size_t) tau] >= diff[(size_t) (tau - 1)] && diff[(size_t) tau] >= diff[(size_t) (tau + 1)]) at = tau; } if (at < 0) return 0;
+    const float a = diff[(size_t) at - 1], b = diff[(size_t) at], c = diff[(size_t) at + 1], den = a - 2 * b + c; sure = b; return (float) (rate / ((double) at + (std::abs (den) > 1.0e-9f ? 0.5f * (a - c) / den : 0.0f)));
+}
+
 void PitchTracker::analyse() noexcept
 {
     const int n = (int) ring.size(), len = W + maxTau;

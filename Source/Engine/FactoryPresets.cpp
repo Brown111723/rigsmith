@@ -275,6 +275,22 @@ namespace
             fp ("Slow sway", "Long and drifting: pads and strings", { { "amount", 75 }, { "size", 85 }, { "move", 85 }, { "low", 160 }, { "width", 115 } }),
             fp ("Bass, wide on top", "The bottom stays exactly where it was", { { "amount", 70 }, { "size", 35 }, { "move", 20 }, { "low", 320 }, { "width", 100 } }),
         };
+        m[NodeType::Hold] = {
+            fp ("Endless", "The chord, for ever, almost as it was", { { "into", 0 }, { "mix", 55 }, { "swell", 0.6f }, { "letgo", 2 }, { "drift", 30 }, { "dark", 35 } }),
+            fp ("Cathedral of one", "Slow to come and slow to go: play over it", { { "into", 0 }, { "mix", 60 }, { "swell", 2.5f }, { "letgo", 6 }, { "drift", 65 }, { "dark", 45 } }),
+            fp ("Monks under the floor", "An octave down, and voices in it", { { "into", 1 }, { "mix", 62 }, { "swell", 1.8f }, { "letgo", 4 }, { "drift", 55 }, { "dark", 40 } }),
+            fp ("Engine room", "The chord becomes a slow machine, in time", { { "into", 2 }, { "mix", 60 }, { "swell", 0.3f }, { "letgo", 1 }, { "drift", 20 }, { "dark", 55 } }),
+            fp ("Breath on glass", "Only the air above it, octaves up", { { "into", 3 }, { "mix", 58 }, { "swell", 1.5f }, { "letgo", 5 }, { "drift", 70 }, { "dark", 30 } }),
+            fp ("Frozen solid", "At once, and nothing moves", { { "into", 0 }, { "mix", 55 }, { "swell", 0.05f }, { "letgo", 0.3f }, { "drift", 0 }, { "dark", 15 } }),
+        };
+        m[NodeType::Ghost] = {
+            fp ("Haunted", "Its shape, and still yourself", { { "mix", 70 }, { "detail", 24 }, { "hang", 0.12f }, { "shift", 0 }, { "silent", 0 } }),
+            fp ("Possessed", "All of it: words through the guitar", { { "mix", 100 }, { "detail", 32 }, { "hang", 0.05f }, { "shift", 0 }, { "silent", 0 } }),
+            fp ("It remembers", "Each shape hangs in the air", { { "mix", 85 }, { "detail", 24 }, { "hang", 2.5f }, { "shift", 0 }, { "silent", 2 } }),
+            fp ("Something lower", "Its voice an octave down", { { "mix", 90 }, { "detail", 28 }, { "hang", 0.15f }, { "shift", -12 }, { "silent", 0 } }),
+            fp ("Drum shadows", "From a kit: a pad that plays its rhythm", { { "mix", 100 }, { "detail", 10 }, { "hang", 0.25f }, { "shift", 0 }, { "silent", 0 } }),
+            fp ("Only when it speaks", "As it was until the other one plays", { { "mix", 90 }, { "detail", 24 }, { "hang", 0.1f }, { "shift", 0 }, { "silent", 1 } }),
+        };
         m[NodeType::Flanger] = {
             fp ("Jet", "Slow sweep, lots of feedback", { { "rate", 0.15f }, { "depth", 85 }, { "manual", 2 }, { "feedback", 75 }, { "mix", 50 } }),
             fp ("Silky flange", "Classic, silky", { { "rate", 0.3f }, { "depth", 70 }, { "manual", 1.5f }, { "feedback", 45 }, { "mix", 50 } }),

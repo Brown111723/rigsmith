@@ -16,7 +16,7 @@ static const std::pair<NodeType, const char*> typeNames[] = {
     { NodeType::Amp, "amp" }, { NodeType::AcousticBody, "acousticbody" }, { NodeType::AcousticPre, "acousticpre" },
     { NodeType::VoiceStrip, "voicestrip" }, { NodeType::DeEsser, "deesser" }, { NodeType::PitchCorrect, "pitchcorrect" },
     { NodeType::Harmonizer, "harmonizer" }, { NodeType::TubeAmp, "tubeamp" }, { NodeType::Send, "send" }, { NodeType::Return, "return" }, { NodeType::Synth, "synth" }, { NodeType::Sampler, "sampler" },
-    { NodeType::Dimension, "dimension" }, { NodeType::Punish, "punish" }, { NodeType::Motion, "motion" }, { NodeType::Engine, "engine" }, { NodeType::Layer, "layer" }, { NodeType::Master, "synmaster" }, { NodeType::Cloud, "cloud" }, { NodeType::Object, "object" }
+    { NodeType::Dimension, "dimension" }, { NodeType::Hold, "hold" }, { NodeType::Ghost, "ghost" }, { NodeType::Punish, "punish" }, { NodeType::Motion, "motion" }, { NodeType::Engine, "engine" }, { NodeType::Layer, "layer" }, { NodeType::Master, "synmaster" }, { NodeType::Cloud, "cloud" }, { NodeType::Object, "object" }
 };
 
 const std::vector<NodeType>& sourceTypes()
@@ -33,8 +33,8 @@ const std::vector<std::pair<juce::String, std::vector<NodeType>>>& builtInGroups
         { "Amp & Cabinet",  { NodeType::TubeAmp, NodeType::Amp, NodeType::Cab } },
         { "Bass",           { NodeType::BassDrive } },
         { "EQ & Filter",    { NodeType::Eq, NodeType::Wah } },
-        { "Modulation",     { NodeType::Dimension, NodeType::Chorus, NodeType::Flanger, NodeType::Phaser, NodeType::Tremolo, NodeType::Vibe, NodeType::Rotary, NodeType::Motion } },
-        { "Delay & Reverb", { NodeType::Delay, NodeType::Reverb, NodeType::Cloud, NodeType::Object } },
+        { "Modulation",     { NodeType::Dimension, NodeType::Chorus, NodeType::Flanger, NodeType::Phaser, NodeType::Tremolo, NodeType::Vibe, NodeType::Rotary, NodeType::Motion, NodeType::Ghost } },
+        { "Delay & Reverb", { NodeType::Delay, NodeType::Reverb, NodeType::Cloud, NodeType::Object, NodeType::Hold } },
         { "Pitch",          { NodeType::Pitch } },
         { "Acoustic & Vocal", { NodeType::AcousticBody, NodeType::AcousticPre, NodeType::VoiceStrip, NodeType::DeEsser, NodeType::PitchCorrect, NodeType::Harmonizer } },
         { "Utility",        { NodeType::Tuner, NodeType::Analyzer, NodeType::Gain } },
@@ -72,6 +72,8 @@ juce::String builtInMenuName (NodeType t)
         case NodeType::Eq:        return "Studio EQ";
         case NodeType::Wah:       return "Wah / Auto-Wah";
         case NodeType::Chorus:    return "Chorus";
+        case NodeType::Hold:      return "Hold (a chord that never ends)";
+        case NodeType::Ghost:     return "Ghost (haunted by another track)";
         case NodeType::Dimension: return "Dimension (wide and thick, no reverb)";
         case NodeType::Flanger:   return "Flanger";
         case NodeType::Phaser:    return "Phaser";
@@ -133,6 +135,8 @@ juce::String builtInBlurb (NodeType t)
         case NodeType::Eq:        return "Draggable parametric bands";
         case NodeType::Wah:       return "Pedal, envelope or LFO wah";
         case NodeType::Chorus:    return "Classic shimmering chorus";
+        case NodeType::Hold:      return "Press it and the chord that is ringing goes on for ever, while you play over it: a string, a choir, a slow machine or frozen air. By switch, foot pedal or the H key";
+        case NodeType::Ghost:     return "Another track speaks through this one: a voice in the guitar, drums in a pad";
         case NodeType::Dimension: return "Turns something thin or mono wide and thick, with no reverb and no wobble. In mono it leaves the sound as it was";
         case NodeType::Flanger:   return "Jet sweeps with feedback";
         case NodeType::Phaser:    return "Swirling phase stages";
@@ -243,7 +247,8 @@ Category categoryForBuiltIn (NodeType t)
         case NodeType::Synth: case NodeType::Sampler: case NodeType::Engine: case NodeType::Layer:     return Category::Source;
         case NodeType::Master:    return Category::Utility;
         case NodeType::Cloud:     return Category::Delay;
-        case NodeType::Object:    return Category::Reverb;
+        case NodeType::Object: case NodeType::Hold: return Category::Reverb;
+        case NodeType::Ghost:     return Category::Modulation;
     }
     return Category::Other;
 }
@@ -338,6 +343,7 @@ void Node::prepare (double sr, int block)
     sampleRate = sr;
     maxBlock = juce::jmax (1, block);
     dry.setSize (2, maxBlock, false, true, true);
+    portion.prepare (sr, maxBlock); silentFor = 0; resting = false;
     wetGain.reset (sr, 0.015);
     wetGain.setCurrentAndTargetValue (bypassed.load() ? 0.0f : 1.0f);
     compGain.reset (sr, 0.25);
@@ -381,6 +387,20 @@ void Node::process (juce::AudioBuffer<float>& buffer, int n) noexcept
         flowTo (pk);
         if (t != nullptr) t->push (true, buffer, n);
         return;  // fully bypassed: untouched
+    }
+
+    // nothing coming in, and nothing left ringing: rest
+    const float rests = restsAfter(); const bool quietIn = rests >= 0.0f && peakOf() < 1.0e-6f;
+    if (! quietIn) { silentFor = 0; resting.store (false, std::memory_order_relaxed); }
+    else if (resting.load (std::memory_order_relaxed)) { flowTo (0.0f); if (t != nullptr) t->push (true, buffer, n); return; }
+
+    // the part of it this works on
+    const bool ranged = rangeOn.load (std::memory_order_relaxed); const float lo = ranged ? rangeLo.load (std::memory_order_relaxed) : Portion::lowest, hi = ranged ? rangeHi.load (std::memory_order_relaxed) : Portion::highest * 1.1f;
+    const int part = rangePart.load (std::memory_order_relaxed); const bool some = portion.busy (lo, hi, part);
+    if (some)
+    {
+        if (wetGain.isSmoothing()) for (int ch = 0; ch < 2; ++ch) portion.whole.copyFrom (ch, 0, buffer, ch, 0, n);
+        portion.split (buffer, n, lo, hi, part);
     }
 
     const bool ag = autoGain.load (std::memory_order_relaxed);
@@ -490,10 +510,13 @@ void Node::process (juce::AudioBuffer<float>& buffer, int n) noexcept
     if (outTrim.isSmoothing() || outTrim.getCurrentValue() != 1.0f)
         for (int i = 0; i < n; ++i) { const float g = outTrim.getNextValue(); l[i] *= g; r[i] *= g; }
 
+    if (some) portion.join (buffer, n, getLatency(), rangeOnly.load (std::memory_order_relaxed));
+
     if (wetGain.isSmoothing())
     {
-        auto* dl = dry.getReadPointer (0);
-        auto* dr = dry.getReadPointer (1);
+        auto& was = some ? portion.whole : dry;
+        auto* dl = was.getReadPointer (0);
+        auto* dr = was.getReadPointer (1);
         for (int i = 0; i < n; ++i)
         {
             const float g = wetGain.getNextValue();
@@ -505,6 +528,8 @@ void Node::process (juce::AudioBuffer<float>& buffer, int n) noexcept
     const float pkOut = peakOf();
     hold (peakOut, pkOut);
     flowTo (pkOut);
+    if (quietIn && pkOut < 2.0e-6f && ! wetGain.isSmoothing()) { silentFor += n; if ((float) silentFor > juce::jmax (0.5f, rests) * (float) sampleRate) resting.store (true, std::memory_order_relaxed); }
+    else silentFor = 0;
     if (t != nullptr) t->push (true, buffer, n);
 }
 
@@ -523,8 +548,17 @@ juce::ValueTree Node::toState() const
     if (inTrimDb.load() != 0.0f) v.setProperty ("inTrim", inTrimDb.load(), nullptr);
     if (outTrimDb.load() != 0.0f) v.setProperty ("outTrim", outTrimDb.load(), nullptr);
     if (mixPct.load() < 99.99f) v.setProperty ("mix", mixPct.load(), nullptr);
+    if (rangeOn.load() || rangePart.load() != 0) { v.setProperty ("range", rangeOn.load(), nullptr); v.setProperty ("rangeLo", rangeLo.load(), nullptr); v.setProperty ("rangeHi", rangeHi.load(), nullptr); v.setProperty ("rangePart", rangePart.load(), nullptr); }
     if (presetName.isNotEmpty()) v.setProperty ("presetName", presetName, nullptr);
     return v;
+}
+
+juce::String Node::rangeText() const
+{
+    juce::String s; auto hz = [] (float f) { return f < 1000.0f ? juce::String (juce::roundToInt (f)) + " Hz" : juce::String (f / 1000.0f, f < 9950.0f ? 1 : 0) + " kHz"; };
+    if (rangeOn.load()) s = rangeLo.load() <= 21.0f ? "below " + hz (rangeHi.load()) : rangeHi.load() >= 19800.0f ? "above " + hz (rangeLo.load()) : hz (rangeLo.load()) + " - " + hz (rangeHi.load());
+    if (rangePart.load() != 0) s << (s.isEmpty() ? "" : ", ") << (rangePart.load() == 1 ? "hits" : "sustain");
+    return s;
 }
 
 void Node::fromState (const juce::ValueTree& v)
@@ -540,6 +574,7 @@ void Node::fromState (const juce::ValueTree& v)
     inTrimDb = (float) v.getProperty ("inTrim", 0.0f);
     outTrimDb = (float) v.getProperty ("outTrim", 0.0f);
     mixPct = (float) v.getProperty ("mix", 100.0f);
+    rangeOn = (bool) v.getProperty ("range", false); rangeLo = juce::jlimit (20.0f, 20000.0f, (float) v.getProperty ("rangeLo", 200.0f)); rangeHi = juce::jlimit (20.0f, 20000.0f, (float) v.getProperty ("rangeHi", 6000.0f)); rangePart = juce::jlimit (0, 2, (int) v.getProperty ("rangePart", 0));
     presetName = v["presetName"].toString();
 }
 
@@ -826,6 +861,18 @@ void Block::updateMeters (float inPeak, float outPeak, float grDb) noexcept
     meterIn.store (gainToDb (inPeak));
     meterOut.store (gainToDb (outPeak));
     meterGr.store (grDb);
+}
+
+float Block::restsAfter() const noexcept
+{
+    switch (getType())
+    {
+        // what makes sound by itself, carries somebody else's, or measures
+        case NodeType::Layer: case NodeType::Master: case NodeType::Send: case NodeType::Return: case NodeType::Tuner: case NodeType::Analyzer: case NodeType::Plugin: return -1.0f;
+        // (an echo can be a long time coming)
+        case NodeType::Delay: case NodeType::Cloud: case NodeType::Motion: case NodeType::Reverb: return 12.0f;
+        default: return categoryForBuiltIn (getType()) == Category::Source ? -1.0f : 2.0f;
+    }
 }
 
 juce::ValueTree Block::toState() const

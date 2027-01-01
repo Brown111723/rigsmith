@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(Rigsmith VERSION 0.43.0 LANGUAGES C CXX)
+project(Rigsmith VERSION 0.44.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -132,6 +132,9 @@ target_sources(Rigsmith PRIVATE
     Source/Engine/Kin.cpp
     Source/Engine/Wire.cpp
     Source/Engine/Object.cpp
+    Source/Engine/Hold.cpp
+    Source/Engine/Own.cpp
+    Source/Engine/Ghost.cpp
     Source/Engine/RigMatch.cpp
     Source/Engine/Rhythm.cpp
     Source/Engine/Master.cpp
@@ -240,6 +243,7 @@ if(RIGSMITH_TESTS)
         Tests/EngineTests.cpp
         Tests/KinTests.cpp
         Tests/RecordingTests.cpp
+        Tests/RangeTests.cpp
         Tests/Bench.cpp
         Tests/Fit.cpp
         Source/Engine/Nodes.cpp
@@ -273,6 +277,9 @@ if(RIGSMITH_TESTS)
     Source/Engine/Kin.cpp
     Source/Engine/Wire.cpp
     Source/Engine/Object.cpp
+    Source/Engine/Hold.cpp
+    Source/Engine/Own.cpp
+    Source/Engine/Ghost.cpp
     Source/Engine/RigMatch.cpp
     Source/Engine/Rhythm.cpp
     Source/Engine/Master.cpp

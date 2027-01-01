@@ -15,6 +15,8 @@ public:
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
+    /** What a processor made of this one keeps beside the rig. */
+    virtual void saveMore (juce::ValueTree&) {} virtual void loadMore (const juce::ValueTree&) {}
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;

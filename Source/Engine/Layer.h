@@ -24,7 +24,7 @@ class LayerBlock : public NoteBlock
 public:
     LayerBlock();
     juce::String getName() const override { return "Layer"; }
-    juce::String getDetail() const override { return isModel() ? ModelVoice::kindNames()[getChoice (pKind)] : isSample() ? sampleName() : waveName(); }
+    juce::String getDetail() const override { return isModel() ? own() != nullptr ? own()->name : ModelVoice::kindNames()[getChoice (pKind)] : isSample() ? sampleName() : waveName(); }
     Visual getVisual() const override { return Visual::Wavetable; }
     std::vector<int> cardParams() const override { return { pPos, pFCut, pAAtk, pARel }; }
 
@@ -64,6 +64,12 @@ public:
     /** The wave: "Category/Name" from the banks, "Basic shapes/Name", a file's path, a drawing ("draw:...") or a cut ("cut:..."). */
     bool loadWave (const juce::String& ref, juce::String& error);
     juce::String waveRef() const { return waveIs; }
+    /** An object of your own (Own.h) in place of the kind, as its line of text; "" for the built-in ones again. */
+    bool loadOwn (const juce::String& line) { const auto* o = line.isEmpty() ? nullptr : OwnObject::find (line); ownIs = o != nullptr ? line : juce::String(); ownNow.store (o); touched(); return o != nullptr || line.isEmpty(); }
+    juce::String ownRef() const { return ownIs; }
+    const OwnObject* own() const noexcept { return ownNow.load (std::memory_order_relaxed); }
+    /** Loads it and sets the knobs to how it was: struck, as big as it is, ringing as long. */
+    bool useOwn (const juce::String& line);
     juce::String waveName() const;
     const Wavetable* wave() const noexcept { return table.load(); }
     /** Every wave there is, by category, in the browser's order. */
@@ -143,6 +149,7 @@ private:
     std::atomic<const Wavetable*> table { nullptr };
     std::vector<std::shared_ptr<const Wavetable>> keep;
     juce::String waveIs;
+    juce::String ownIs; std::atomic<const OwnObject*> ownNow { nullptr };
     std::atomic<const Recording*> tape { nullptr };
     std::vector<std::shared_ptr<const Recording>> tapes;
     juce::String sampleIs;
@@ -154,7 +161,7 @@ private:
     juce::uint32 notes = 1;
     // the rhythm
     RhythmPlayer rhythm;
-    RigBuses::Playing playing;
+    RigBuses::Playing playing; float hand = 0;
     float analog = 0, stepPitch = 0;
     struct Key { int note; float vel; };
     std::array<Key, 24> keys {}; int numKeys = 0;             // held down now

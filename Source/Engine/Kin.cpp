@@ -21,6 +21,37 @@ juce::String Member::getTrack() const { const juce::ScopedLock sl (lock); return
 std::vector<Member*> all() { const juce::ScopedLock sl (listLock()); return list(); }
 juce::String Member::uid() const { const juce::ScopedLock sl (lock); return own; }
 void Member::setUid (const juce::String& u) { if (u.isEmpty()) return; const juce::ScopedLock sl (lock); own = u; }
+juce::String Member::role() const { const juce::ScopedLock sl (lock); return part; }
+void Member::setRole (const juce::String& r) { const juce::ScopedLock sl (lock); part = r; }
+const juce::StringArray& roles() { static const juce::StringArray r { "Pad", "Bass", "Machine", "Drums" }; return r; }
+juce::String roleOf (const Member& m)
+{
+    if (m.kinPlaysOnly()) return {}; if (const auto r = m.role(); r.isNotEmpty() && m.kinCanBe (r)) return r;
+    const auto t = m.getTrack().toLowerCase(); static const std::pair<const char*, const char*> names[] { { "bass", "Bass" }, { "sub", "Bass" }, { "drum", "Drums" }, { "kit", "Drums" }, { "pad", "Pad" }, { "string", "Pad" }, { "drone", "Pad" }, { "choir", "Pad" }, { "atmos", "Pad" }, { "machine", "Machine" }, { "pulse", "Machine" }, { "arp", "Machine" }, { "seq", "Machine" }, { "loop", "Machine" }, { "beat", "Machine" } };
+    for (auto& [word, r] : names) if (t.contains (word) && m.kinCanBe (r)) return r;
+    const auto g = m.kinGuess(); return m.kinCanBe (g) ? g : juce::String();
+}
+Member* inRole (const juce::String& r, const Member* not_) { for (auto* m : all()) if (m != not_ && roleOf (*m) == r) return m; return nullptr; }
+Stage& stage() { static Stage s; return s; }
+Growing::Growing (Member& from, const juce::StringArray& which, float d) : name (from.kinName()), fromId (from.kinId), distance (d), all (which.isEmpty())
+{
+    sound = from.kinSound(); if (! sound.isValid()) { problem = name + " is silent: there is nothing to grow from yet"; return; }
+    const auto mine = roleOf (from); for (auto& r : roles()) if (all ? r != mine : which.contains (r)) todo.add (r);
+    if (! todo.isEmpty() && stage().begin) stage().begin ("Make a family"); open = true;
+}
+Growing::~Growing() { if (open && stage().end) stage().end(); }
+bool Growing::step()
+{
+    auto* from = find (fromId); if (todo.isEmpty() || from == nullptr) return false; const auto r = todo[0]; todo.remove (0); auto& host = stage();
+    auto* m = inRole (r, from); if (m == nullptr && host.add) { m = host.add (r); if (m != nullptr) m->setRole (r); }
+    if (m == nullptr) { nobody.add (r.toLowerCase()); problem = "Nobody here plays the " + nobody.joinIntoString (", ") + ". Open a Synsmith (or a Kitsmith for drums) on another track"; }
+    else if (! (all && m->familyLock.load()) && m->kinGrow (sound, name, r, distance)) { m->setRole (r); made.add (r + ": " + m->kinName().fromLastOccurrenceOf (": ", false, false)); }
+    return ! todo.isEmpty();
+}
+juce::StringArray grow (Member& from, const juce::StringArray& which, float distance, juce::String* problem)
+{
+    Growing g (from, which, distance); while (g.step()) {} if (problem != nullptr) *problem = g.problem; return g.made;
+}
 juce::String Member::kinRef (int part) const { return uid() + "|" + getTrack().replaceCharacter ('|', '/') + "|" + parts[part]; }
 static juce::StringArray words (const juce::String& ref) { auto w = juce::StringArray::fromTokens (ref, "|", ""); while (w.size() < 3) w.add ({}); return w; }
 Member* heardAs (const juce::String& ref, const void* me, int& part)

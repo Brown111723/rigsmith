@@ -270,11 +270,17 @@ bool LayerBlock::useSample (const juce::String& path, juce::String& error)
 }
 juce::String LayerBlock::sampleName() const { return sampleIs.isEmpty() ? juce::String ("No sample") : sampleIs.replaceCharacter ('\\', '/').fromLastOccurrenceOf ("/", false, false).upToLastOccurrenceOf (".", false, false); }
 
+bool LayerBlock::useOwn (const juce::String& line)
+{
+    if (line.isEmpty() || ! loadOwn (line)) return false; set (pSource, 1); set (pKind, 0); set (pMorph, 0); set (pSize, 50); set (pMat, 100.0f * 6.0f / 7.0f); set (pStiff, 50); set (pRing, own()->ring); set (pBody, 0); set (pForce, 72); set (pRough, 24); set (pChaos, 0); set (pExciter, ModelVoice::Hammer); set (pPlace, 20); set (pEarL, 30); set (pEarR, 74); touched(); return true;
+}
+
 juce::ValueTree LayerBlock::toState() const
 {
     auto v = Block::toState();
     v.setProperty ("wave", waveIs, nullptr);
     if (sampleIs.isNotEmpty()) v.setProperty ("sample", sampleIs, nullptr);
+    if (ownIs.isNotEmpty()) v.setProperty ("own", ownIs, nullptr);
     return v;
 }
 
@@ -283,7 +289,7 @@ void LayerBlock::fromState (const juce::ValueTree& v)
     Block::fromState (v);
     // (before 0.43 unison was for waves alone: anything else goes on sounding as it did)
     if (! v.hasProperty ("p_octdown") && getChoice (pSource) != 0) set (pUni, 1.0f);
-    juce::String err;
+    juce::String err; loadOwn (v.getProperty ("own").toString());
     if (const auto w = v.getProperty ("wave").toString(); w.isNotEmpty()) loadWave (w, err);
     if (const auto p = v.getProperty ("sample").toString(); p != sampleIs || (p.isNotEmpty() && tape.load() == nullptr)) { if (p.isNotEmpty()) loadSample (p, err); else { sampleIs = {}; tape.store (nullptr); } }
 }
@@ -325,7 +331,7 @@ ModelVoice::Settings LayerBlock::modelSettings() const noexcept
     s.kind = getChoice (pKind); s.exciter = getChoice (pExciter);
     s.morph = get (pMorph) * 0.01f; s.size = get (pSize) * 0.01f; s.material = get (pMat) * 0.01f; s.stiff = get (pStiff) * 0.01f;
     s.ring = get (pRing); s.body = get (pBody) * 0.01f; s.force = get (pForce) * 0.01f; s.rough = get (pRough) * 0.01f; s.chaos = get (pChaos) * 0.01f;
-    s.place = get (pPlace) * 0.01f; s.earL = get (pEarL) * 0.01f; s.earR = get (pEarR) * 0.01f;
+    s.own = own(); s.place = get (pPlace) * 0.01f; s.earL = get (pEarL) * 0.01f; s.earR = get (pEarR) * 0.01f;
     return s;
 }
 
@@ -419,7 +425,7 @@ void LayerBlock::renderTape (LVoice& e, double note, double hz, int octaves, flo
     const int total = t->data.getNumSamples(); const float* sl = t->data.getReadPointer (0); const float* sr = t->data.getReadPointer (1);
     const int mode = getChoice (pSMode); const auto [ra, rb] = region(); const double lo = ra * (total - 1), hi = rb * (total - 1), len = juce::jmax (32.0, hi - lo);
     // how far from its own pitch: by the keys (as much as they are let), and by the tuning, always
-    const double root = t->facts.home(), keys = mode == Slices ? 0.0 : get (pSKeys) * 0.01, bent = get (pTune) + playing.tune + bend + (wasStriking ? 0.0f : stepPitch) + 12.0 * octaves;
+    const double root = t->facts.home(), keys = mode == Slices ? 0.0 : get (pSKeys) * 0.01, bent = get (pTune) + playing.tune + hand + bend + (wasStriking ? 0.0f : stepPitch) + 12.0 * octaves;
     const double played = note - bent; const float ratio = (float) (std::exp2 (juce::jlimit (-60.0, 60.0, (played - root) * keys + bent) / 12.0)), inc = ratio * (float) (t->rate / sampleRate);
     auto read = [total] (const float* d, double p) noexcept
     {
@@ -505,7 +511,7 @@ void LayerBlock::renderTape (LVoice& e, double note, double hz, int octaves, flo
 void LayerBlock::beginChunk() noexcept
 {
     ms = modelSettings();
-    if (RigBuses::current != nullptr) playing = RigBuses::current->playing;
+    if (RigBuses::current != nullptr) { playing = RigBuses::current->playing; hand += (RigBuses::current->hand - hand) * 0.35f; }
     analog = juce::jmin (1.0f, (get (pDrift) + playing.analog) * 0.01f);
     drive = nullptr;
     const int by = getChoice (pModBy);
@@ -602,7 +608,7 @@ void LayerBlock::renderVoice (Voice& v, int vi, float* l, float* r, int n) noexc
     const float ease = (float) (1.0 - std::exp (-n / (0.5 * sampleRate)));
     e.pitchDrift += (e.pitchTo - e.pitchDrift) * ease;
     for (int i = 0; i < 8; ++i) e.wander[(size_t) i] += (e.wanderTo[(size_t) i] - e.wander[(size_t) i]) * ease;
-    const double note = v.pitch + get (pTune) + playing.tune + bend + (wasStriking ? 0.0f : stepPitch) + drift * drift * 0.7f * e.pitchDrift;
+    const double note = v.pitch + get (pTune) + playing.tune + hand + bend + (wasStriking ? 0.0f : stepPitch) + drift * drift * 0.7f * e.pitchDrift;
     if (v.amp.stage == keys::Env::Release && e.releasedAt < 0) { e.releasedAt = (float) e.t; e.model.stop(); for (int o : { vi, vi + maxVoices }) octave[(size_t) o].model.stop(); }
 
     // the octave below and the one above, each a note of its own

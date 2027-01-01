@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "Engine/Hold.h"
 #include "UI/Settings.h"
 #include "Engine/PluginScanner.h"
 #include "Engine/FactoryPresets.h"
@@ -1919,6 +1920,7 @@ bool RigsmithEditor::keyPressed (const juce::KeyPress& k)
     if (! k.getModifiers().isCommandDown())
     {
         if (c == 'l' || c == 'L') { setLibraryVisible (! libraryVisible); return true; }
+        if (c == 'h' || c == 'H') return HoldBlock::pressAll (engine.getRoot()) > 0;
         if (c == 'm' || c == 'M') { setModVisible (! modVisible); return true; }
         if (auto* n = engine.findNode (selectedId))
         {
